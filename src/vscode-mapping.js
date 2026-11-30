@@ -184,11 +184,10 @@ export const VSCODE_COLOR_BASE = Object.freeze({
     'sideBarSectionHeader.foreground': 'onSurfaceVariant',
     'sideBarSectionHeader.border': 'outlineVariant',
     // Editor groups + tabs (classic `tab.*` + modern `modern*Tab.*`).
-    // The classic active pill is `primaryContainer` / `onPrimaryContainer`
-    // (and so is `modernTab.active*` for non-editor tabs);
+    // The classic active pill is `primaryContainer` / `onPrimaryContainer`;
     // `tab.activeBorderTop` stays `primary` for classic (modern forces tab
     // borders transparent, so the pill alone marks the active tab there).
-    // Modern EDITOR tabs are neutral instead (see below).
+    // Modern EDITOR AND PANE tabs are neutral instead (see below).
     // `selected*` is the neutral selection step (`surfaceContainerHighest` /
     // `onSurface`, same as `list.activeSelection*`), NOT the green pill:
     // selected tabs must stay distinct from the active tab, and the VSCode
@@ -210,8 +209,18 @@ export const VSCODE_COLOR_BASE = Object.freeze({
     // survives (white dies on the light surface ~1.0, dark dies on the
     // green pill ~3.8; user-reported invisible active tab). Neutral is
     // guarded readable under both the pill fill and the surface fill, in
-    // both appearances. The green pill survives on classic `tab.active*`
-    // (no connected variant) and `modernTab.active*` (non-editor tabs).
+    // both appearances.
+    // The modern CONNECTED PANE tabs (panel + side bars, 1.139+) repeat the
+    // same pattern: the active cap fills with `panel.background` /
+    // `sideBar.background` (`connectedPaneTabs.css`) while its label still
+    // reads `modernTab.activeForeground`; the pill style and settings tabs
+    // use `modernTab.activeBackground`. `modernTab` is therefore neutral
+    // too — one foreground must survive both surfaces (white-on-light was
+    // the panel-tab repeat of the editor-tab bug). The green pill survives
+    // only on classic `tab.active*` and the activity bar's dedicated
+    // `modernActivityBarItem.*` pair. `tab.divider` is the separator
+    // between inactive tabs in the connected style (VSCode's own default
+    // falls back to `tab.border`).
     // Modern has no inactive-foreground ID (upstream hardcodes a 50%
     // `foreground` mix), so only backgrounds/foregrounds with IDs are set.
     'editorGroup.border': 'outlineVariant',
@@ -225,6 +234,7 @@ export const VSCODE_COLOR_BASE = Object.freeze({
     'tab.hoverBackground': 'surfaceContainerHighest',
     'tab.hoverForeground': 'onSurface',
     'tab.border': 'outlineVariant',
+    'tab.divider': 'outlineVariant',
     'tab.selectedBackground': 'surfaceContainerHighest',
     'tab.selectedForeground': 'onSurface',
     'tab.unfocusedActiveBackground': 'surfaceContainer',
@@ -233,8 +243,8 @@ export const VSCODE_COLOR_BASE = Object.freeze({
     'tab.unfocusedHoverForeground': 'onSurface',
     'tab.unfocusedInactiveBackground': 'surfaceVariant',
     'tab.unfocusedInactiveForeground': 'onSurfaceVariant',
-    'modernTab.activeBackground': 'primary',
-    'modernTab.activeForeground': 'onPrimary',
+    'modernTab.activeBackground': 'surfaceContainerHighest',
+    'modernTab.activeForeground': 'onSurface',
     'modernTab.hoverBackground': 'surfaceContainerHighest',
     'modernTab.hoverForeground': 'onSurface',
     'modernEditorTab.activeBackground': 'surfaceContainerHighest',
@@ -314,11 +324,22 @@ export const VSCODE_COLOR_BASE = Object.freeze({
     // Panel views (Problems / Output / Debug Console / Terminal / Ports)
     // share the editor surface so the editing area + panel read as ONE
     // continuous sheet; `panel.border` (outlineVariant) keeps the separator.
+    // Modern connected pane tabs (1.139+) use `panel.background` as the
+    // active tab fill and paint its cap border from `modernPanel.border`
+    // (which defaults to `surface.border`, NOT `panel.border`), so both are
+    // pinned to the same surface / `outlineVariant` border language.
+    // `panelTitle.*` still drives classic tabs + the inactive modern label.
+    // The count badge sits on the neutral tab now (not on the activity
+    // bar's primary pill), so it uses the base `badge.*` pair instead of
+    // inheriting `activityBarBadge.*` (primaryContainer).
     'panel.background': 'surface',
     'panel.border': 'outlineVariant',
+    'modernPanel.border': 'outlineVariant',
     'panelTitle.activeBorder': 'primary',
     'panelTitle.activeForeground': 'onSurface',
     'panelTitle.inactiveForeground': 'onSurfaceVariant',
+    'panelTitleBadge.background': 'primary',
+    'panelTitleBadge.foreground': 'onPrimary',
     // Quick input + notifications (popup layer, see `*_POPUP` constants)
     'quickInput.foreground': 'onSurface',
     'notifications.border': 'outlineVariant',

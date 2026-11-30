@@ -119,13 +119,14 @@ export const VSCODE_SIDEBAR_KEYS = Object.freeze([
     'sideBarSectionHeader.border'
 ]);
 
-/** Editor groups + tabs (34). Classic `tab.*` covers the default tab
+/** Editor groups + tabs (35). Classic `tab.*` covers the default tab
  * style; `modern*Tab.*` mirrors it for `workbench.experimental.modernUI`
  * (1.139: modern CSS reads `modernEditorTab.*` / `modernTab.*` instead of
  * `tab.*`, forces tab borders transparent, and hardcodes the inactive
  * foreground to a 50% `foreground` mix with no themeable ID —
  * microsoft/vscode#335148 — so `tab.inactiveForeground` only affects
- * classic). Both layers carry the same pill intent so the layouts agree.
+ * classic). `tab.divider` is the separator between inactive tabs in the
+ * modern connected style (defaults to `tab.border`).
  * The `selected*` / `unfocused*` / `hoverForeground` IDs are explicit
  * (never VSCode fallbacks): the fallback `selectedForeground` is a
  * near-white that lands on the light neutral `selectedBackground`
@@ -145,6 +146,7 @@ export const VSCODE_TABS_KEYS = Object.freeze([
     'tab.hoverBackground',
     'tab.hoverForeground',
     'tab.border',
+    'tab.divider',
     'tab.selectedBackground',
     'tab.selectedForeground',
     'tab.unfocusedActiveBackground',
@@ -267,13 +269,19 @@ export const VSCODE_STATUS_KEYS = Object.freeze([
     'titleBar.border'
 ]);
 
-/** Panel + quick input + notifications (11). */
+/** Panel + panel tabs + quick input + notifications (14). `modernPanel.border`
+ * is the connected pane-tab cap border (defaults to `surface.border`, which
+ * is NOT the theme's `panel.border`), and `panelTitleBadge.*` is the count
+ * pill on panel tabs (e.g. Problems). */
 export const VSCODE_PANEL_KEYS = Object.freeze([
     'panel.background',
     'panel.border',
+    'modernPanel.border',
     'panelTitle.activeBorder',
     'panelTitle.activeForeground',
     'panelTitle.inactiveForeground',
+    'panelTitleBadge.background',
+    'panelTitleBadge.foreground',
     'quickInput.background',
     'quickInput.foreground',
     'quickInputList.focusBackground',
@@ -302,7 +310,7 @@ export const VSCODE_MENU_KEYS = Object.freeze([
     'menu.border'
 ]);
 
-/** All workbench color IDs every emitted file must fill (179). */
+/** All workbench color IDs every emitted file must fill (183). */
 export const VSCODE_COLOR_KEYS = Object.freeze([
     ...VSCODE_BASE_KEYS,
     ...VSCODE_BUTTON_KEYS,

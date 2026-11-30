@@ -40,7 +40,7 @@ absolute GitHub URLs so they render on the Marketplace.
 - 3 appearances per combo: `light` (`uiTheme: vs`), `dark`
   (`uiTheme: vs-dark`), `dark-oled` (`uiTheme: vs-dark`, pitch-black
   editor surface).
-- Partial workbench coverage (179 of 874 color IDs), 26 TextMate rules, and
+- Partial workbench coverage (183 of 874 color IDs), 26 TextMate rules, and
   semantic tokens with `semanticHighlighting: true`. Unlisted IDs fall
   back to VSCode defaults at runtime.
 - Git diff + problem colors come from fixed MD3 tonal palettes
@@ -216,6 +216,22 @@ commands. Customize appearance per theme via:
   <https://github.com/sandlada/vscode-material-theme/issues>.
 
 ## Release Notes
+
+### 0.0.5
+
+- Fixed invisible panel/sidebar tab text in the modern connected pane-tab
+  style: the active cap fills with `panel.background` / `sideBar.background`
+  while the label still reads `modernTab.activeForeground`, so the white
+  `onPrimary` foreground died on the light surface. `modernTab` active
+  states are now the neutral selection step (`surfaceContainerHighest` /
+  `onSurface`), matching `modernEditorTab` and staying readable under both
+  the pill fill and the connected surface fill in both appearances.
+- Added the connected pane-tab tokens: `tab.divider` and
+  `modernPanel.border` use `outlineVariant`, and the Problems count badge
+  uses `panelTitleBadge.background` / `.foreground` (`primary` /
+  `onPrimary`).
+- Workbench coverage is now 183 color IDs; the 291-file matrix was
+  regenerated.
 
 ### 0.0.4
 

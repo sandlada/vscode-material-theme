@@ -14,6 +14,9 @@ Semantic palette layer DONE (`src/vscode-palette-bank.js` shared bank +
 `src/vscode-semantic-palettes.js`: git diff + problems are fixed palettes,
 not scheme roles) and `scrollbarSlider.*` translucency fix DONE
 (overview-ruler marks must show through the fading scrollbar).
+Modern connected pane tabs DONE (`modernTab` neutral pair +
+`modernPanel.border` + `tab.divider` + `panelTitleBadge.*`; active cap
+fills with `panel.background`, so its label must read `onSurface`).
 `themes/` holds the full 291-file default-contrast matrix
 (97 combos x light/dark/dark-oled). The OpenCode-era peers
 (`src/tui-schema.js`, `src/md3-mapping.js`,
@@ -163,12 +166,16 @@ OpenCode one-file-two-appearances rule cannot carry over:
 
 ## Workflow (order matters; single-run + matrix DONE)
 
-1. `src/vscode-schema.js` — DONE (v1 source of truth): 179 workbench
+1. `src/vscode-schema.js` — DONE (v1 source of truth): 183 workbench
    color IDs (curated from `dark_modern.json`/`dark_vs.json`, incl. 6
    `menu.*` IDs so context menus use `surface` + `outlineVariant`
    border instead of the neutral fallback, 6
    `editorOverviewRuler.*` marks, 10 `gitDecoration.*` states, 3
    `editorGutter.*SecondaryBackground` staged bars, `quickInputList.focusBackground`,
+   `tab.divider` + `modernPanel.border` + `panelTitleBadge.*` for the
+   modern connected pane tabs (active cap fill = `panel.background`,
+   cap border = `modernPanel.border`, separators = `tab.divider`,
+   badge = `panelTitleBadge.*`),
    8 `tab.selected*`/`tab.unfocused*`/`tab.hoverForeground` IDs so selected/hover/unfocused
    tab text never falls back to the unreadable VSCode defaults)
    + 26
@@ -205,6 +212,17 @@ OpenCode one-file-two-appearances rule cannot carry over:
    Panel views (Problems / Output / Debug Console / Terminal / Ports) share
    the editor `surface` so the editing area + panel read as one continuous
    sheet; `panel.border` = `outlineVariant` keeps the separator.
+   Modern connected pane tabs (panel + side bars) paint the active cap with
+   the part surface (`panel.background` / `sideBar.background`) while the
+   label still reads `modernTab.activeForeground`; the pill style and
+   settings tabs use `modernTab.activeBackground`, so both `modernTab`
+   active entries are the neutral `surfaceContainerHighest` / `onSurface`
+   pair (white-on-light was the panel-tab repeat of the editor-tab bug).
+   `modernPanel.border` (cap border; registered default is `surface.border`,
+   not `panel.border`) and `tab.divider` are `outlineVariant`;
+   `panelTitle.*` still drives classic tabs and the inactive modern label.
+   `panelTitleBadge.*` uses `primary` / `onPrimary` (the tab is neutral
+   now, so it no longer inherits the activity-pill `primaryContainer`).
    Borders stay `outlineVariant`
    throughout (a `outline` pass on chrome separators was previewed and
    reverted: too heavy, `outline` runs much darker than `outlineVariant`).

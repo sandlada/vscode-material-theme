@@ -177,12 +177,23 @@ const TEXT_PAIRS = Object.freeze([
     ['modernEditorTab.hoverForeground', 'modernEditorTab.hoverBackground'],
     ['modernTab.activeForeground', 'modernTab.activeBackground'],
     ['modernTab.hoverForeground', 'modernTab.hoverBackground'],
+    // Connected pane tabs paint the active cap with the part surface
+    // (`panel.background` / `sideBar.background`) while the label keeps
+    // `modernTab.activeForeground`; pill tabs use the active background
+    // above. Guard every surface the same foreground lands on.
+    ['modernTab.activeForeground', 'panel.background'],
+    ['modernTab.activeForeground', 'sideBar.background'],
     ['statusBar.foreground', 'statusBar.background'],
     ['statusBar.debuggingForeground', 'statusBar.debuggingBackground'],
     ['titleBar.activeForeground', 'titleBar.activeBackground'],
     ['titleBar.inactiveForeground', 'titleBar.inactiveBackground'],
     ['panelTitle.activeForeground', 'panel.background'],
     ['panelTitle.inactiveForeground', 'panel.background'],
+    // Connected pane tabs put the inactive label on the tab strip, whose
+    // background is `editorGroupHeader.connectedTabsBackground` (defaults
+    // to `editorGroupHeader.tabsBackground`), not on `panel.background`.
+    ['panelTitle.inactiveForeground', 'editorGroupHeader.tabsBackground'],
+    ['panelTitleBadge.foreground', 'panelTitleBadge.background'],
     ['input.foreground', 'input.background'],
     ['dropdown.foreground', 'dropdown.background'],
     ['button.foreground', 'button.background'],
