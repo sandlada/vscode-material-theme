@@ -1,5 +1,4 @@
-import { describe, it } from 'node:test';
-import assert from 'node:assert/strict';
+import { describe, it, expect } from 'vitest';
 import {
     createTokenCatalog,
     DEFAULT_TOKEN_CATALOG,
@@ -11,16 +10,16 @@ import {
 
 describe('token-catalog', () => {
     it('exposes the frozen v1 SSOT counts (183 colors, 26 token rules, 4 semantic keys)', () => {
-        assert.equal(VSCODE_COLOR_KEYS.length, 183);
-        assert.equal(VSCODE_TOKEN_RULES.length, 26);
-        assert.equal(VSCODE_SEMANTIC_KEYS.length, 4);
-        assert.equal(DEFAULT_TOKEN_CATALOG.colorKeys.length, 183);
-        assert.equal(DEFAULT_TOKEN_CATALOG.tokenRules.length, 26);
-        assert.equal(DEFAULT_TOKEN_CATALOG.semanticKeys.length, 4);
-        assert.equal(DEFAULT_TOKEN_CATALOG.isColorKey('editor.background'), true);
-        assert.equal(DEFAULT_TOKEN_CATALOG.isTokenRule('keywordControl'), true);
-        assert.equal(DEFAULT_TOKEN_CATALOG.isSemanticKey('newOperator'), true);
-        assert.equal(DEFAULT_TOKEN_CATALOG.isColorKey('nonexistent.key'), false);
+        expect(VSCODE_COLOR_KEYS).toHaveLength(183);
+        expect(VSCODE_TOKEN_RULES).toHaveLength(26);
+        expect(VSCODE_SEMANTIC_KEYS).toHaveLength(4);
+        expect(DEFAULT_TOKEN_CATALOG.colorKeys).toHaveLength(183);
+        expect(DEFAULT_TOKEN_CATALOG.tokenRules).toHaveLength(26);
+        expect(DEFAULT_TOKEN_CATALOG.semanticKeys).toHaveLength(4);
+        expect(DEFAULT_TOKEN_CATALOG.isColorKey('editor.background')).toBe(true);
+        expect(DEFAULT_TOKEN_CATALOG.isTokenRule('keywordControl')).toBe(true);
+        expect(DEFAULT_TOKEN_CATALOG.isSemanticKey('newOperator')).toBe(true);
+        expect(DEFAULT_TOKEN_CATALOG.isColorKey('nonexistent.key')).toBe(false);
     });
 
     it('supports declarative add, remove, and override patches', () => {
@@ -42,26 +41,26 @@ describe('token-catalog', () => {
             }
         });
 
-        assert.equal(patched.colorKeys.length, 183);
-        assert.equal(patched.isColorKey('widget.shadow'), false);
-        assert.equal(patched.isColorKey('widget.border'), false);
-        assert.equal(patched.isColorKey('widget.outline'), true);
-        assert.equal(patched.isColorKey('custom.accent'), true);
+        expect(patched.colorKeys).toHaveLength(183);
+        expect(patched.isColorKey('widget.shadow')).toBe(false);
+        expect(patched.isColorKey('widget.border')).toBe(false);
+        expect(patched.isColorKey('widget.outline')).toBe(true);
+        expect(patched.isColorKey('custom.accent')).toBe(true);
 
         const commentRule = patched.tokenRules.find((r) => r.key === 'comment');
-        assert.equal(commentRule?.fontStyle, 'italic');
-        assert.equal(patched.isTokenRule('invalid'), false);
-        assert.equal(patched.isTokenRule('decorator'), true);
+        expect(commentRule?.fontStyle).toBe('italic');
+        expect(patched.isTokenRule('invalid')).toBe(false);
+        expect(patched.isTokenRule('decorator')).toBe(true);
 
-        assert.equal(patched.isSemanticKey('numberLiteral'), false);
-        assert.equal(patched.isSemanticKey('keywordOperator'), true);
-        assert.equal(patched.isSemanticKey('decorator'), true);
+        expect(patched.isSemanticKey('numberLiteral')).toBe(false);
+        expect(patched.isSemanticKey('keywordOperator')).toBe(true);
+        expect(patched.isSemanticKey('decorator')).toBe(true);
     });
 
     it('fails fast on invalid catalog patches', () => {
-        assert.throws(() => createTokenCatalog({ colors: { add: ['editor.background'] } }), InvalidTokenError);
-        assert.throws(() => createTokenCatalog({ colors: { remove: ['does.not.exist'] } }), InvalidTokenError);
-        assert.throws(() => createTokenCatalog({ tokenRules: { add: [{ key: 'x', fontStyle: '', scopes: [] }] } }), InvalidTokenError);
-        assert.throws(() => createTokenCatalog({ semanticKeys: { override: { missing: 'other' } } }), InvalidTokenError);
+        expect(() => createTokenCatalog({ colors: { add: ['editor.background'] } })).toThrow(InvalidTokenError);
+        expect(() => createTokenCatalog({ colors: { remove: ['does.not.exist'] } })).toThrow(InvalidTokenError);
+        expect(() => createTokenCatalog({ tokenRules: { add: [{ key: 'x', fontStyle: '', scopes: [] }] } })).toThrow(InvalidTokenError);
+        expect(() => createTokenCatalog({ semanticKeys: { override: { missing: 'other' } } })).toThrow(InvalidTokenError);
     });
 });

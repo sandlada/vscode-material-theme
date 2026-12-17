@@ -1,5 +1,4 @@
-import { describe, it } from 'node:test';
-import assert from 'node:assert/strict';
+import { describe, it, expect } from 'vitest';
 import {
     argbFromHex,
     assertMappingMatchesCatalog,
@@ -22,7 +21,7 @@ describe('token-mapping and color-scheme', () => {
             for (const contrastGroup of ['default', 'reduced', 'high']) {
                 for (const variant of VARIANTS) {
                     const mapping = resolveVscodeMapping(appearance, contrastGroup, variant);
-                    assert.doesNotThrow(() => assertMappingMatchesCatalog(mapping, DEFAULT_TOKEN_CATALOG, `${variant}:${appearance}:${contrastGroup}`));
+                    expect(() => assertMappingMatchesCatalog(mapping, DEFAULT_TOKEN_CATALOG, `${variant}:${appearance}:${contrastGroup}`)).not.toThrow();
                 }
             }
         }
@@ -32,10 +31,10 @@ describe('token-mapping and color-scheme', () => {
         const patched = resolveVscodeMapping('dark', 'default', 'Expressive', {
             colors: { 'editor.background': null, 'extra.unknown': 'primary' }
         });
-        assert.throws(() => assertMappingMatchesCatalog(patched, DEFAULT_TOKEN_CATALOG), SchemaDriftError);
+        expect(() => assertMappingMatchesCatalog(patched, DEFAULT_TOKEN_CATALOG)).toThrow(SchemaDriftError);
 
-        assert.throws(() => resolveVscodeMapping('sepia', 'default', 'Expressive'), DomainValidationError);
-        assert.throws(() => resolveVscodeMapping('dark', 'ultra', 'Expressive'), DomainValidationError);
+        expect(() => resolveVscodeMapping('sepia', 'default', 'Expressive')).toThrow(DomainValidationError);
+        expect(() => resolveVscodeMapping('dark', 'ultra', 'Expressive')).toThrow(DomainValidationError);
     });
 
     it('validates and freezes ColorScheme value objects', () => {
@@ -43,18 +42,12 @@ describe('token-mapping and color-scheme', () => {
             light: { surface: argbFromHex('#fefefe'), onSurface: argbFromHex('#111111') },
             dark: { surface: argbFromHex('#111111'), onSurface: argbFromHex('#eeeeee') }
         });
-        assert.equal(scheme.getRole('light', 'surface'), argbFromHex('#fefefe'));
-        assert.equal(scheme.getRole('dark', 'onSurface'), argbFromHex('#eeeeee'));
-        assert.throws(() => scheme.getRole('dark', 'missingRole'), InvalidTokenError);
-        assert.throws(() => scheme.forAppearance('oled'), DomainValidationError);
+        expect(scheme.getRole('light', 'surface')).toBe(argbFromHex('#fefefe'));
+        expect(scheme.getRole('dark', 'onSurface')).toBe(argbFromHex('#eeeeee'));
+        expect(() => scheme.getRole('dark', 'missingRole')).toThrow(InvalidTokenError);
+        expect(() => scheme.forAppearance('oled')).toThrow(DomainValidationError);
 
-        assert.throws(
-            () => createColorScheme({ light: { surface: '#fefefe' }, dark: { surface: 0 } }),
-            InvalidTokenError
-        );
-        assert.throws(
-            () => createColorScheme({ light: {}, dark: { surface: 0 } }),
-            DomainValidationError
-        );
+        expect(() => createColorScheme({ light: { surface: '#fefefe' }, dark: { surface: 0 } })).toThrow(InvalidTokenError);
+        expect(() => createColorScheme({ light: {}, dark: { surface: 0 } })).toThrow(DomainValidationError);
     });
 });
