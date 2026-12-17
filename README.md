@@ -40,7 +40,7 @@ absolute GitHub URLs so they render on the Marketplace.
 - 3 appearances per combo: `light` (`uiTheme: vs`), `dark`
   (`uiTheme: vs-dark`), `dark-oled` (`uiTheme: vs-dark`, pitch-black
   editor surface).
-- Partial workbench coverage (183 of 874 color IDs), 26 TextMate rules, and
+- Partial workbench coverage (190 color IDs), 26 TextMate rules, and
   semantic tokens with `semanticHighlighting: true`. Unlisted IDs fall
   back to VSCode defaults at runtime.
 - Git diff + problem colors come from fixed MD3 tonal palettes
@@ -206,7 +206,7 @@ Not yet available: `hc-black` / `hc-light` high-contrast entries.
 
 Open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) to run:
 
-- **MD3 Theme: Generate Custom Theme** (`md3Theme.generateTheme`) â€” Pick a source mode (`Hex Color` or `HCT Hue 0-360`), MD3 variant (9 variants), and contrast level (`default`, `high`, `reduced`). Each run saves **Light**, **Dark**, and **Dark OLED** theme files. For a dark base theme, choose which dark appearance to apply. The `md3Theme.preferDarkOled` setting determines which choice appears first. Light base themes use **Light**. The extension applies the generated theme to the selected base theme via theme-specific entries in `workbench.colorCustomizations`, `editor.tokenColorCustomizations`, and `editor.semanticTokenColorCustomizations`. The theme picker can preview other themes while these customizations are active.
+- **MD3 Theme: Generate Custom Theme** (`md3Theme.generateTheme`) â€” Pick a source mode (`Hex Color` or `HCT Hue 0-360`), MD3 variant (9 variants), and contrast level (`default`, `high`, `reduced`). Each run saves **Light**, **Dark**, and **Dark OLED** theme files. For a dark base theme, choose which dark appearance to apply. The `md3Theme.preferDarkOled` setting determines which choice appears first. Light base themes use **Light**. At the final prompt, enter a name to identify all three theme files. The extension applies the generated theme to the selected base theme via theme-specific entries in `workbench.colorCustomizations`, `editor.tokenColorCustomizations`, and `editor.semanticTokenColorCustomizations`. The theme picker can preview other themes while these customizations are active.
 - **MD3 Theme: Import External Theme** (`md3Theme.importTheme`) â€” Import a `.json` or `.xml` theme file and apply it immediately. Supports **Matugen JSON** (`matugen image ... --json hex`, including `amoled` -> `dark-oled`), **Generic MD3 JSON** (`{ name?, appearances: { light, dark, 'dark-oled'? }, tokenPatches? }`), and **XML** (Android `colors.xml` or `<md3-theme>`). Contrast guard warnings can be acknowledged for the current import. Imports require explicit roles, and Dark OLED requires a black editor background.
 - **MD3 Theme: Export Current Theme** (`md3Theme.exportTheme`) — Save the current custom theme to a VSCode color-theme JSON file.
 - **MD3 Theme: Reset Custom Theme** (`md3Theme.resetCustomTheme`) â€” Cleanly removes only the customizations written by this extension without touching your own user settings.

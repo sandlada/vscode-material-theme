@@ -173,7 +173,7 @@ describe('policies, guards, and theme-document', () => {
 
         expect(doc.$schema).toBe('vscode://schemas/color-theme');
         expect(doc.name).toBe('MD3:Expressive 150 Dark');
-        expect(Object.keys(doc.colors)).toHaveLength(183);
+        expect(Object.keys(doc.colors)).toHaveLength(190);
         expect(doc.tokenColors).toHaveLength(26);
         expect(doc.semanticHighlighting).toBe(true);
         expect(Object.keys(doc.semanticTokenColors)).toHaveLength(4);

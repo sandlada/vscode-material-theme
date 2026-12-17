@@ -16,33 +16,33 @@ const FILENAME_RE = /^md3-(monochrome|neutral|tonal-spot|vibrant|expressive|fide
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/;
 
 const REPRESENTATIVE_SHA256 = {
-    'md3-monochrome-0-light-color-theme.json': 'f6feec12476436d6051984028102aeab0e49f903ce9b73e3afea0379ca7a64bf',
-    'md3-monochrome-0-dark-color-theme.json': '9c113941a69b806bfe697019d539d1d2a2117d962c499ee781e375deb9ce7263',
-    'md3-monochrome-0-dark-oled-color-theme.json': 'e67f37525115b228ec5f41ba5e946ce987fe7d487a652097670f4f90a4c77534',
-    'md3-neutral-150-light-color-theme.json': '5b66ba54c0cad4d9c2b7963c62557cd3d8699d579c297b9a67d6158056824bbf',
-    'md3-neutral-150-dark-color-theme.json': '9039054db3dc70311a5c54f0ad0b117d1417b7ecd5f2dc1378f906802ca5cfaa',
-    'md3-neutral-150-dark-oled-color-theme.json': 'c9f0f7eaf6beca2132beda9457e6bd3f5400cc6f39daa234dc7e1c273653f356',
-    'md3-tonal-spot-150-light-color-theme.json': '304b895f993c3054f986ee70a94fa6a8c4f21488489b2ea08f4f1d69ecd9eb1c',
-    'md3-tonal-spot-150-dark-color-theme.json': '0b3c8457a536050c15b985f8c21b7084070136e73fcda52a3fbd7334c400bd63',
-    'md3-tonal-spot-150-dark-oled-color-theme.json': '6b29eb4fb62de6ca5762f511a8d825a6e8e3fdabcd83943eecc50e7e70bea7ec',
-    'md3-vibrant-150-light-color-theme.json': '5d8ee993459835669a93baf50df64d370615d1ff1dd671e6de601a4734cb33f9',
-    'md3-vibrant-150-dark-color-theme.json': '4445719f6359f0748aa19e602be93eef3c17a7a20cd376b62d4aa90575df01d3',
-    'md3-vibrant-150-dark-oled-color-theme.json': '54cfe90eb3d397f4330f59e42796c5d976d09c67c0fca6f9c8539ea6dc5ca46e',
-    'md3-expressive-150-light-color-theme.json': '8b946b0b704f9f99966ff12d67312e624cc180f64ac9fe2f6ba91ab8fe772304',
-    'md3-expressive-150-dark-color-theme.json': '8027b999c0f1a89b8af66b8177c24e7c9e422fe16df2430638e10dafc10798e6',
-    'md3-expressive-150-dark-oled-color-theme.json': '7c353cd27815f32c1215fd430bf0914558e145cb96f05617eca05aa3578bf4e9',
-    'md3-fidelity-150-light-color-theme.json': '892be9b9df4f396f4fd61729bb51e5ef92e87c1e5d56d6353fe865119aa071d4',
-    'md3-fidelity-150-dark-color-theme.json': 'ca61d1c1c0c301f45906081baa5b5133690c366bf2b8cc13e4a633b754aaebca',
-    'md3-fidelity-150-dark-oled-color-theme.json': '814b28d2b8920f6545dd9451d5778542eed59f1033ee69ddb1a5da4da1f5c134',
-    'md3-content-150-light-color-theme.json': '9bb59cc76771fb9d4598b7132ceb141a4697b2ad6be0b8076d91bfdc2fb73474',
-    'md3-content-150-dark-color-theme.json': '9f0bcda7d263cb2e5901df8bdc8d5ff8b5d48066b6fb2a02894ee712b174431a',
-    'md3-content-150-dark-oled-color-theme.json': '1c2e586ee42deb24105f834298aeb22f5d5ddf3245059fdc3b4469b12d3fcc49',
-    'md3-rainbow-150-light-color-theme.json': '3ed7941395bfa3a5f46c107a50ebc5b56e41ef9ae978338e04beeebcc63f45a4',
-    'md3-rainbow-150-dark-color-theme.json': 'e5bfe8d136ed3e2bd65c12b78ba72628cb5e5e3751c7cabded37f11d53ee24ef',
-    'md3-rainbow-150-dark-oled-color-theme.json': '360ea28f6395670dd761b969e873851acdabad11fbf280516fac0542ea1c32d1',
-    'md3-fruit-salad-150-light-color-theme.json': '21f3edb3b4f295ed9f529b88a28b967a31b5010a387cde0ff32ec09a86465689',
-    'md3-fruit-salad-150-dark-color-theme.json': 'd36acea3ff2b574fc46ea67c19449cbe3e57d8ab362305efe19358248360faf6',
-    'md3-fruit-salad-150-dark-oled-color-theme.json': '05401b070021b0eed4dc29395034e31b2fb0fa6e906e85488465abdaebd46497',
+    'md3-monochrome-0-light-color-theme.json': '91a877e6ff816e71b8d973e205a231edf350a6d134aabfe6d269749ac3404deb',
+    'md3-monochrome-0-dark-color-theme.json': 'a07dba1a8ddf14a9c26ce73b86c57259d687c0120615b54181faa97e01112ee0',
+    'md3-monochrome-0-dark-oled-color-theme.json': '49cb965e4a66fc221d1f693b49c55f25b47b170a71e9249b005626ad36d3d346',
+    'md3-neutral-150-light-color-theme.json': 'a333083adbdb63d694fb8664d5ccfdceb2872d84d4253da679310c4fb756f1c1',
+    'md3-neutral-150-dark-color-theme.json': '921a749071f357714c42071b35c986b3a9eac4f9725613e5e16ac8cbb18d846e',
+    'md3-neutral-150-dark-oled-color-theme.json': 'ca667b46cf31f4cc8827c51afbaf9cfadc89d770e2e8f06c1109644974dff6f8',
+    'md3-tonal-spot-150-light-color-theme.json': '6398c6191fe2c3ae9ca95d7cfc214e29890fc91615643303755ff6273971618f',
+    'md3-tonal-spot-150-dark-color-theme.json': 'f271e76170b895a35239aa8bb8417e2f2ba5eee36c8775267084524ead896e6f',
+    'md3-tonal-spot-150-dark-oled-color-theme.json': 'fb9357019c4dd15394e1f2cda37b102ef16d7582d46d9faf56e3fe3e672914d8',
+    'md3-vibrant-150-light-color-theme.json': '076a8d0e10d1ffaf337e3232617c7cd9a09cfbd9f537361621f8df69a0d7401b',
+    'md3-vibrant-150-dark-color-theme.json': '416a8c71a841e0e2e94ff2448fa06d6611c46003b6c91a28f0efe3ee26cca7c2',
+    'md3-vibrant-150-dark-oled-color-theme.json': '89b444172b861a1212528b579320deb874660103da6e44537b018a12373affd8',
+    'md3-expressive-150-light-color-theme.json': 'b90d804daf651ec71154e60efec6fc0bb1d2a6a3975cc0d529adafd6d25b72cd',
+    'md3-expressive-150-dark-color-theme.json': '09bba3bc0e88e4f8cbadaa5fb777ad358ae3e4e6212e0e248fe8b75ddff569a4',
+    'md3-expressive-150-dark-oled-color-theme.json': 'a49a2a5e12fe5bad9bfb5ab7422ffeef07e813a54f89ccbbf24524da8e7b490a',
+    'md3-fidelity-150-light-color-theme.json': '149573b609dbb46daed654c02c96570972d25b0bc549c614cb68674cc51ff904',
+    'md3-fidelity-150-dark-color-theme.json': '8585dff515e999107ec887276606a1c2810f42a9e6f4520edc0421df6688b1e6',
+    'md3-fidelity-150-dark-oled-color-theme.json': '530d30b6d9e4b3c1578cdf76728521e55508abcf788e0c0e89e76ae1c46bbfd4',
+    'md3-content-150-light-color-theme.json': '24be927e1e0da44b2d2736f68d01f40978bed848b74875b1d1685ac77a50d9be',
+    'md3-content-150-dark-color-theme.json': '2d82962d07a8ce605c05ed3d5e3c656d2addd1adb1760a34f73b03c0b3f77669',
+    'md3-content-150-dark-oled-color-theme.json': '0d1d194320915b9e2a96808bd5e60f5d3bb24184f333dd30ff383e9ade53d669',
+    'md3-rainbow-150-light-color-theme.json': '5b09a34143355328ce4dcf8abf9da6b8aa008844a08eb88fb0553214c03f20da',
+    'md3-rainbow-150-dark-color-theme.json': '5956e776ee33b056f280d3570c1f8a10a8eea0757c8f04ce99257d35a7f72aa3',
+    'md3-rainbow-150-dark-oled-color-theme.json': '5200bcd2dc23617253a403efba9ee23d0e390321b01c57d37d165d70f5c9497d',
+    'md3-fruit-salad-150-light-color-theme.json': 'cb80b6b3573f90a22c1156cb9355f76c91ac08035343e2ff7431fff32a67cd2a',
+    'md3-fruit-salad-150-dark-color-theme.json': '50779b7edd4cb8d4f3acebb933585f5b39a7aa809526bc73544c79478078c335',
+    'md3-fruit-salad-150-dark-oled-color-theme.json': '24373396b0c75c0ceb20ef41a537ca734975b07bf1eb2897a72e96c7bdc51244',
 };
 
 /** @param {string} hex @returns {number} */
@@ -97,7 +97,7 @@ describe('themes characterization baseline', () => {
             expect(theme.semanticHighlighting).toBe(true);
 
             const colorEntries = Object.entries(theme.colors);
-            expect(colorEntries.length).toBe(183);
+            expect(colorEntries.length).toBe(190);
             for (const [, value] of colorEntries) {
                 expect(value).toMatch(HEX_COLOR_RE);
             }
@@ -150,8 +150,11 @@ describe('themes characterization baseline', () => {
             expect(Object.keys(doc.semanticTokenColors).sort()).toEqual([...DEFAULT_TOKEN_CATALOG.semanticKeys].sort());
             expect(doc.tokenColors.map(({ name, scope, settings }) => ({ name, scope, fontStyle: settings.fontStyle ?? '' })))
                 .toEqual(DEFAULT_TOKEN_CATALOG.tokenRules.map(({ key, scopes, fontStyle }) => ({ name: key, scope: scopes, fontStyle })));
+            expect(doc.colors['editorGutter.background']).toBe(doc.colors['editor.background']);
+            expect(doc.colors['breadcrumb.background']).toBe(doc.colors['editor.background']);
+            expect(doc.colors['editor.border']).toBe(doc.colors['modernPanel.border']);
             for (const [id, value] of Object.entries(doc.colors)) {
-                if (/^(gitDecoration|editorGutter|editorOverviewRuler|editorError|editorWarning|editorInfo|diffEditor)\./.test(id)) {
+                if (/^(gitDecoration|editorOverviewRuler|editorError|editorWarning|editorInfo|diffEditor)\.|^editorGutter\.(?:added|modified|deleted)/.test(id)) {
                     const key = entry.uiTheme + id;
                     if (!fixed.has(key)) fixed.set(key, value);
                     expect(value, filename + ' ' + id).toBe(fixed.get(key));

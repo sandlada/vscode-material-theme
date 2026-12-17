@@ -14,7 +14,10 @@ export const TEXT_PAIRS = Object.freeze([
     ['textLink.foreground', 'editor'],
     ['editorError.foreground', 'editor'],
     ['editorInfo.foreground', 'editor'],
-    ['editorLineNumber.activeForeground', 'editor'],
+    ['editorLineNumber.activeForeground', 'editorGutter.background'],
+    ['breadcrumb.foreground', 'breadcrumb.background'],
+    ['breadcrumb.focusForeground', 'breadcrumb.background'],
+    ['breadcrumb.activeSelectionForeground', 'breadcrumb.background'],
     ['sideBar.foreground', 'sideBar.background'],
     ['sideBarTitle.foreground', 'sideBar.background'],
     ['sideBarSectionHeader.foreground', 'sideBarSectionHeader.background'],
@@ -72,7 +75,7 @@ export const TEXT_PAIRS = Object.freeze([
 /** Foreground/background pairs checked at the muted 3.0 floor. */
 export const MUTED_PAIRS = Object.freeze([
     ['input.placeholderForeground', 'input.background'],
-    ['editorLineNumber.foreground', 'editor']
+    ['editorLineNumber.foreground', 'editorGutter.background']
 ]);
 
 const DISTINCT_BACKGROUNDS = [

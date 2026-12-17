@@ -3,7 +3,7 @@ import { InvalidTokenError } from '../errors/domain-errors.js';
 /**
  * VSCode color-theme token catalog (SSOT, v1).
  *
- * Consolidates the 183 workbench color IDs, 26 TextMate token rules, and
+ * Consolidates the 190 workbench color IDs, 26 TextMate token rules, and
  * 4 semantic token keys, and provides `createTokenCatalog(patches)` for
  * declarative `add`, `remove`, and `override` patching.
  *
@@ -126,12 +126,13 @@ export const VSCODE_SIDEBAR_KEYS = Object.freeze([
     'sideBarSectionHeader.border'
 ]);
 
-/** Editor groups + tabs (35). */
+/** Editor groups + tabs (36). */
 export const VSCODE_TABS_KEYS = Object.freeze([
     'editorGroup.border',
     'editorGroup.dropBackground',
     'editorGroupHeader.tabsBackground',
     'editorGroupHeader.tabsBorder',
+    'editorGroupHeader.border',
     'tab.activeBackground',
     'tab.activeForeground',
     'tab.activeBorderTop',
@@ -165,10 +166,16 @@ export const VSCODE_TABS_KEYS = Object.freeze([
     'modernEditorTab.selectedActionBackground'
 ]);
 
-/** Editor core (26). */
+/** Editor core and breadcrumbs (32). */
 export const VSCODE_EDITOR_KEYS = Object.freeze([
     'editor.background',
     'editor.foreground',
+    'editor.border',
+    'editorGutter.background',
+    'breadcrumb.background',
+    'breadcrumb.foreground',
+    'breadcrumb.focusForeground',
+    'breadcrumb.activeSelectionForeground',
     'editorLineNumber.foreground',
     'editorLineNumber.activeForeground',
     'editorCursor.foreground',
@@ -288,7 +295,7 @@ export const VSCODE_MENU_KEYS = Object.freeze([
     'menu.border'
 ]);
 
-/** All workbench color IDs every emitted file must fill (183). */
+/** All workbench color IDs every emitted file must fill (190). */
 export const VSCODE_COLOR_KEYS = Object.freeze([
     ...VSCODE_BASE_KEYS,
     ...VSCODE_BUTTON_KEYS,
@@ -532,5 +539,5 @@ export function createTokenCatalog(patches = {}) {
     });
 }
 
-/** Default SSOT token catalog (183 workbench colors, 26 TextMate rules, 4 semantic keys). */
+/** Default SSOT token catalog (190 workbench colors, 26 TextMate rules, 4 semantic keys). */
 export const DEFAULT_TOKEN_CATALOG = createTokenCatalog();

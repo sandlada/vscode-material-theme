@@ -16,7 +16,7 @@ const VARIANTS = [
 ];
 
 describe('token-mapping and color-scheme', () => {
-    it('covers the 183-key catalog across all 54 (appearance x contrastGroup x variant) combos', () => {
+    it('covers the 190-key catalog across all 54 (appearance x contrastGroup x variant) combos', () => {
         for (const appearance of ['light', 'dark']) {
             for (const contrastGroup of ['default', 'reduced', 'high']) {
                 for (const variant of VARIANTS) {

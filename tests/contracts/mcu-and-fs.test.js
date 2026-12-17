@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+    argbFromHex,
+    calculateContrastRatio,
     assertValidPaletteBank,
     createColorScheme,
     DomainValidationError,
@@ -298,4 +300,29 @@ describe('final interaction colors with MCU palettes', () => {
             ...input, allowContrastWarnings: true, roleOverrides: { colors: { [key]: role } }
         })).rejects.toThrow(/indistinguishable/);
     });
+});
+
+it('renders high-contrast editor gutters, breadcrumbs and borders from the generated scheme', async () => {
+    const useCase = createGenerateThemeUseCase({
+        schemeGenerator: createMcuSchemeGenerator(),
+        paletteBank: createMcuPaletteBank(),
+        themeSink: { writeTheme() {} }
+    });
+    const { themes } = await useCase.execute({
+        variant: 'Content', sourceHex: '#123456', contrast: 'high',
+        appearances: ['light', 'dark', 'dark-oled']
+    });
+    for (const { document: { colors } } of themes) {
+        expect(colors['editorGutter.background']).toBe(colors['editor.background']);
+        expect(colors['breadcrumb.background']).toBe(colors['editor.background']);
+        expect(colors['editor.border']).toBe(colors['modernPanel.border']);
+        expect(colors['editorGroupHeader.border']).toBe(colors['editorGroupHeader.tabsBorder']);
+        const ratio = (foreground, background) => calculateContrastRatio(argbFromHex(colors[foreground]), argbFromHex(colors[background]));
+        expect(ratio('editor.border', 'editor.background')).toBeGreaterThanOrEqual(3);
+        expect(ratio('editorLineNumber.foreground', 'editorGutter.background')).toBeGreaterThanOrEqual(3);
+        expect(ratio('editorLineNumber.activeForeground', 'editorGutter.background')).toBeGreaterThanOrEqual(4.5);
+        expect(ratio('breadcrumb.foreground', 'breadcrumb.background')).toBeGreaterThanOrEqual(4.5);
+        expect(ratio('breadcrumb.focusForeground', 'breadcrumb.background')).toBeGreaterThanOrEqual(4.5);
+        expect(ratio('breadcrumb.activeSelectionForeground', 'breadcrumb.background')).toBeGreaterThanOrEqual(4.5);
+    }
 });

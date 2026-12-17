@@ -39,4 +39,4 @@ export {
     createResetCustomThemeUseCase
 } from './usecases/reset-custom-theme/reset-custom-theme-usecase.js';
 
-export { isMatrixThemeStem, normalizeRoleOverrides } from './usecases/shared/theme-pipeline.js';
+export { isMatrixThemeStem, normalizeGeneratedThemeName, normalizeRoleOverrides } from './usecases/shared/theme-pipeline.js';

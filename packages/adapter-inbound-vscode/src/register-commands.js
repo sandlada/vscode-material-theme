@@ -1,8 +1,8 @@
-import { normalizeRoleOverrides } from '@md3-theme/application';
+import { normalizeGeneratedThemeName, normalizeRoleOverrides } from '@md3-theme/application';
 
 /** @typedef {import('@md3-theme/application').ThemeSinkWritePayload} ThemePayload */
 /** @typedef {{ themes?: ThemePayload[], warnings?: string[], name?: string }} ThemeResult */
-/** @typedef {{ variant: string, sourceHex?: string, hctHue?: number, contrast: 'default' | 'high' | 'reduced' }} GenerationParams */
+/** @typedef {{ variant: string, sourceHex?: string, hctHue?: number, customName?: string, contrast: 'default' | 'high' | 'reduced' }} GenerationParams */
 /** @typedef {({ kind: 'generated', params: GenerationParams, appearance?: 'light' | 'dark' | 'dark-oled', darkAppearance?: 'dark' | 'dark-oled' } | { kind: 'imported', rawContent: string }) & { lastTheme?: ThemePayload }} ThemeSession */
 
 /** @typedef {{ action: 'reset' } | { action: 'save', session: ThemeSession }} PendingSessionChange */
@@ -330,10 +330,24 @@ export function registerVscodeCommands({ vscodeApi, context, useCases }) {
             appearance = picked.value;
         }
 
+        const rawName = await vscodeApi.window.showInputBox({
+            prompt: 'Name the generated theme',
+            placeHolder: 'e.g. Twilight Forest',
+            validateInput: (value) => {
+                try {
+                    normalizeGeneratedThemeName(value);
+                    return undefined;
+                } catch (error) {
+                    return error instanceof Error ? error.message : String(error);
+                }
+            }
+        });
+        if (rawName === undefined) return undefined;
+        const { name: customName } = normalizeGeneratedThemeName(rawName);
         return enqueue(async (isCurrent) => {
             const roleOverrides = readRoleOverrides(vscodeApi);
             const allowContrastWarnings = readAllowContrastWarnings(vscodeApi);
-            const params = { variant, ...sourceInput, contrast };
+            const params = { variant, ...sourceInput, contrast, customName };
 
             if (!isCurrent()) return undefined;
             const result = await useCases.generateTheme.execute({
@@ -500,6 +514,8 @@ export function registerVscodeCommands({ vscodeApi, context, useCases }) {
         }));
     }
 
-    if (pending || memorySession || currentBuiltin() || context?.globalState?.get?.('md3Theme.managedCustomizations')) reapply();
+    const globalColors = vscodeApi.workspace.getConfiguration('workbench').inspect?.('colorCustomizations')?.globalValue;
+    if (pending || memorySession || currentBuiltin() || globalColors?.['editor.background'] ||
+        context?.globalState?.get?.('md3Theme.managedCustomizations')) reapply();
     return disposables;
 }

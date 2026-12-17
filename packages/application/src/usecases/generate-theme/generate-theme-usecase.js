@@ -12,7 +12,8 @@ import {
     assertAppearances,
     assertContrastProfile,
     assertSupportedVariant,
-    buildAppearanceDocument
+    buildAppearanceDocument,
+    normalizeGeneratedThemeName
 } from '../shared/theme-pipeline.js';
 
 /**
@@ -42,6 +43,7 @@ export function createGenerateThemeUseCase({
      * @param {{
      *   variant: string,
      *   sourceHex?: string,
+     *   customName?: string,
      *   hctHue?: number,
      *   hctChroma?: number,
      *   hctTone?: number,
@@ -63,6 +65,7 @@ export function createGenerateThemeUseCase({
         const {
             variant,
             sourceHex,
+            customName,
             hctHue,
             hctChroma = 75,
             hctTone = 50,
@@ -79,6 +82,7 @@ export function createGenerateThemeUseCase({
         if (shouldApply !== undefined && typeof shouldApply !== 'function') {
             throw new DomainValidationError('shouldApply must be a function');
         }
+        const named = customName === undefined ? undefined : normalizeGeneratedThemeName(customName);
         const variantSlug = assertSupportedVariant(variant);
         const profile = assertContrastProfile(contrast);
         if (specVersion !== '2025' && specVersion !== '2021') {
@@ -144,9 +148,11 @@ export function createGenerateThemeUseCase({
                 schemeCache.set(meta.oled, scheme);
             }
 
-            const stem = `md3-${variantSlug}-${hueOrSource}-${appearance}${profile.slug}`;
+            const prefix = named ? `md3-custom-${named.slug}` : 'md3';
+            const stem = `${prefix}-${variantSlug}-${hueOrSource}-${appearance}${profile.slug}`;
             const fileName = `${stem}-color-theme.json`;
-            const themeName = `MD3:${variant} ${hueOrSource} ${meta.label}${profile.labelSuffix}`;
+            const displayName = named?.name ?? `MD3:${variant} ${hueOrSource}`;
+            const themeName = `${displayName} ${meta.label}${profile.labelSuffix}`;
             const label = `${stem} (${appearance})`;
 
             const { document, warnings } = buildAppearanceDocument({

@@ -34,6 +34,7 @@ function createMockVscodeEnv({
 
     const vscodeApi = {
         ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 },
+        FileType: { File: 1 },
         ColorThemeKind: { Light: 1, Dark: 2, HighContrast: 3, HighContrastLight: 4 },
         Uri: {
             file: (path) => makeUri(path),
@@ -46,6 +47,14 @@ function createMockVscodeEnv({
                 }),
                 writeFile: vi.fn(async (uri, bytes) => {
                     fsFiles.set(uri.path, Buffer.from(bytes).toString('utf8'));
+                }),
+                readDirectory: vi.fn(async (uri) => {
+                    const prefix = uri.path + '/';
+                    const entries = [...fsFiles.keys()].filter((path) => path.startsWith(prefix));
+                    if (!entries.length && !fsDirs.has(uri.path)) {
+                        throw Object.assign(new Error(`ENOENT: ${uri.path}`), { code: 'FileNotFound' });
+                    }
+                    return entries.map((path) => [path.slice(prefix.length), 1]);
                 }),
                 readFile: vi.fn(async (uri) => {
                     const content = fsFiles.get(uri.path);
@@ -330,7 +339,7 @@ describe('adapter-inbound-vscode (registerVscodeCommands)', () => {
             .mockResolvedValueOnce({ label: 'Hex Color', value: 'hex' })
             .mockResolvedValueOnce('Expressive')
             .mockResolvedValueOnce('high');
-        vscodeApi.window.showInputBox.mockResolvedValueOnce('6750A4');
+        vscodeApi.window.showInputBox.mockResolvedValueOnce('6750A4').mockResolvedValueOnce('Twilight Forest');
 
         await commandHandlers.get('md3Theme.generateTheme')();
 
@@ -338,6 +347,7 @@ describe('adapter-inbound-vscode (registerVscodeCommands)', () => {
             shouldApply: expect.any(Function),
             variant: 'Expressive',
             sourceHex: '#6750A4',
+            customName: 'Twilight Forest',
             appearances: ['light', 'dark', 'dark-oled'],
             activeAppearance: 'light',
             contrast: 'high'
@@ -369,13 +379,14 @@ describe('adapter-inbound-vscode (registerVscodeCommands)', () => {
             .mockResolvedValueOnce('TonalSpot')
             .mockResolvedValueOnce('default')
             .mockResolvedValueOnce({ label: 'Dark OLED', value: 'dark-oled' });
-        vscodeApi.window.showInputBox.mockResolvedValueOnce('150');
+        vscodeApi.window.showInputBox.mockResolvedValueOnce('150').mockResolvedValueOnce('Twilight Forest');
 
         await commandHandlers.get('md3Theme.generateTheme')();
         expect(useCases.generateTheme.execute).toHaveBeenCalledWith({
             shouldApply: expect.any(Function),
             variant: 'TonalSpot',
             hctHue: 150,
+            customName: 'Twilight Forest',
             appearances: ['light', 'dark', 'dark-oled'],
             activeAppearance: 'dark-oled',
             contrast: 'default'
@@ -392,7 +403,7 @@ describe('adapter-inbound-vscode (registerVscodeCommands)', () => {
 
         vscodeApi.window.showQuickPick.mockResolvedValueOnce({ value: 'hct' })
             .mockResolvedValueOnce('TonalSpot').mockResolvedValueOnce('default').mockResolvedValueOnce(undefined);
-        vscodeApi.window.showInputBox.mockResolvedValueOnce('150');
+        vscodeApi.window.showInputBox.mockResolvedValueOnce('150').mockResolvedValueOnce('Twilight Forest');
         await commandHandlers.get('md3Theme.generateTheme')();
         expect(useCases.generateTheme.execute).toHaveBeenCalledTimes(2);
     });
@@ -474,7 +485,7 @@ describe('adapter-inbound-vscode (registerVscodeCommands)', () => {
             .mockResolvedValueOnce('Expressive')
             .mockResolvedValueOnce('default')
             .mockResolvedValueOnce({ label: 'Dark', value: 'dark' });
-        vscodeApi.window.showInputBox.mockResolvedValueOnce('150');
+        vscodeApi.window.showInputBox.mockResolvedValueOnce('150').mockResolvedValueOnce('Twilight Forest');
         await commandHandlers.get('md3Theme.generateTheme')();
 
         vscodeApi.window.activeColorTheme.kind = 1;
@@ -495,6 +506,7 @@ describe('adapter-inbound-vscode (registerVscodeCommands)', () => {
             shouldApply: expect.any(Function),
             variant: 'Expressive',
             hctHue: 150,
+            customName: 'Twilight Forest',
             contrast: 'default',
             appearances: ['light', 'dark', 'dark-oled'],
             activeAppearance: 'dark',
@@ -839,7 +851,7 @@ describe('legacy ownership and session recovery', () => {
         registerVscodeCommands({ ...env, useCases });
         env.vscodeApi.window.showQuickPick.mockResolvedValueOnce('hct').mockResolvedValueOnce('Expressive').mockResolvedValueOnce('default')
             .mockResolvedValueOnce({ label: 'Dark', value: 'dark' });
-        env.vscodeApi.window.showInputBox.mockResolvedValueOnce('17');
+        env.vscodeApi.window.showInputBox.mockResolvedValueOnce('17').mockResolvedValueOnce('Twilight Forest');
         env.context.globalState.update.mockImplementation(async (key, value) => {
             if (key === sessionKey) throw new Error('session unavailable');
             return update(key, value);
@@ -892,7 +904,7 @@ describe('native theme picker previews', () => {
         if (command === 'generateTheme') {
             env.vscodeApi.window.showQuickPick.mockResolvedValueOnce('hct').mockResolvedValueOnce('Expressive').mockResolvedValueOnce('default')
             .mockResolvedValueOnce({ label: 'Dark', value: 'dark' });
-            env.vscodeApi.window.showInputBox.mockResolvedValueOnce('150');
+            env.vscodeApi.window.showInputBox.mockResolvedValueOnce('150').mockResolvedValueOnce('Twilight Forest');
         } else {
             env.vscodeApi.window.showOpenDialog.mockResolvedValueOnce([env.makeUri('/theme.json')]);
             env.fsFiles.set('/theme.json', '{}');
@@ -967,14 +979,16 @@ it('persists all three real theme files and keeps the custom session across the 
     } });
     env.vscodeApi.window.showQuickPick.mockResolvedValueOnce('hct')
         .mockResolvedValueOnce('TonalSpot').mockResolvedValueOnce('default').mockResolvedValueOnce({ value: 'dark-oled' });
-    env.vscodeApi.window.showInputBox.mockResolvedValueOnce('150');
+    env.vscodeApi.window.showInputBox.mockResolvedValueOnce('150').mockResolvedValueOnce('暮色森林');
     const result = await env.commandHandlers.get('md3Theme.generateTheme')();
     expect(result.themes.map((theme) => theme.appearance)).toEqual(['light', 'dark', 'dark-oled']);
     expect(result.savedDirectory).toBe('/ext-storage/custom-themes');
     expect(env.vscodeApi.window.showInformationMessage).toHaveBeenCalledWith(
         expect.stringContaining('Saved Light, Dark, and Dark OLED to /ext-storage/custom-themes')
     );
+    expect(result.themes.map(({ themeName }) => themeName)).toEqual(['暮色森林 Light', '暮色森林 Dark', '暮色森林 Dark OLED']);
     for (const { fileName, document } of result.themes) {
+        expect(fileName).toMatch(/^md3-custom-暮色森林-tonal-spot-150-/);
         expect(JSON.parse(env.fsFiles.get('/ext-storage/custom-themes/' + fileName))).toEqual(document);
     }
     const workbench = SETTINGS_KEYS[0];
@@ -988,4 +1002,50 @@ it('persists all three real theme files and keeps the custom session across the 
         expect(env.globalConfig.get(workbench)).toEqual({ [`[${name}]`]: result.themes[index].document.colors });
     }
     expect(env.fsFiles.size).toBe(3);
+});
+
+it('prompts for the name last and leaves the active theme untouched on cancellation', async () => {
+    const env = createMockVscodeEnv({ activeThemeKind: 2 });
+    const execute = vi.fn();
+    registerVscodeCommands({ ...env, useCases: {
+        generateTheme: { execute }, importTheme: { execute: vi.fn() }, resetCustomTheme: { execute: vi.fn() }
+    } });
+    env.vscodeApi.window.showQuickPick.mockResolvedValueOnce('hct')
+        .mockResolvedValueOnce('TonalSpot').mockResolvedValueOnce('default').mockResolvedValueOnce({ value: 'dark-oled' });
+    env.vscodeApi.window.showInputBox.mockResolvedValueOnce('150').mockResolvedValueOnce(undefined);
+    await env.commandHandlers.get('md3Theme.generateTheme')();
+    const nameBox = env.vscodeApi.window.showInputBox;
+    expect(nameBox.mock.lastCall[0].prompt).toBe('Name the generated theme');
+    expect(nameBox.mock.invocationCallOrder.at(-1)).toBeGreaterThan(env.vscodeApi.window.showQuickPick.mock.invocationCallOrder.at(-1));
+    expect(nameBox.mock.lastCall[0].validateInput('   ')).toMatch(/name/);
+    expect(nameBox.mock.lastCall[0].validateInput('暮色森林')).toBeUndefined();
+    expect(execute).not.toHaveBeenCalled();
+});
+
+describe('orphaned global theme overrides', () => {
+    it.each([true, false])('removes only a complete saved-theme match (%s)', async (matches) => {
+        const themeSink = { writeTheme: vi.fn() };
+        const generator = createGenerateThemeUseCase({
+            themeSink, schemeGenerator: createMcuSchemeGenerator(), paletteBank: createMcuPaletteBank()
+        });
+        const { themes: [light] } = await generator.execute({ variant: 'Content', hctHue: 150, appearances: ['light'] });
+        const { colors, tokenColors, semanticTokenColors } = light.document;
+        const scoped = { '[User Theme]': { 'editor.background': '#abcdef' } };
+        const root = { ...colors, ...scoped };
+        if (!matches) root['editor.background'] = '#123456';
+
+        const env = createMockVscodeEnv({ initialGlobalConfig: {
+            [SETTINGS_KEYS[0]]: root,
+            [SETTINGS_KEYS[1]]: { textMateRules: tokenColors, comments: '#123456' },
+            [SETTINGS_KEYS[2]]: { enabled: true, rules: semanticTokenColors }
+        } });
+        env.fsFiles.set('/ext-storage/custom-themes/' + light.fileName, JSON.stringify(light.document));
+        const sink = createVscodeThemeSink(env);
+        await sink.resetTheme();
+        expect(env.globalConfig.get(SETTINGS_KEYS[0])).toEqual(matches ? scoped : root);
+        expect(env.globalConfig.get(SETTINGS_KEYS[1])).toEqual(
+            matches ? { comments: '#123456' } : { textMateRules: tokenColors, comments: '#123456' }
+        );
+        expect(env.globalConfig.get(SETTINGS_KEYS[2])).toEqual(matches ? { enabled: true } : { enabled: true, rules: semanticTokenColors });
+    });
 });

@@ -2,6 +2,8 @@ import { DomainValidationError } from '@md3-theme/domain';
 
 export const MANAGED_CUSTOMIZATIONS_STATE_KEY = 'md3Theme.managedCustomizations';
 
+const SAFE_THEME_STEM = /^[-\p{L}\p{M}\p{N}#]+$/u;
+
 const WORKBENCH_COLORS_KEY = 'workbench.colorCustomizations';
 const TOKEN_COLORS_KEY = 'editor.tokenColorCustomizations';
 const SEMANTIC_COLORS_KEY = 'editor.semanticTokenColorCustomizations';
@@ -273,7 +275,7 @@ export function createVscodeThemeSink({ vscodeApi, context }) {
         if (saved?.document && (!previous.stem || saved.stem === previous.stem)) {
             return migrateOwnership(previous, saved.document);
         }
-        if (!previous.stem || !/^[-a-z0-9#]+$/i.test(previous.stem)) return undefined;
+        if (!previous.stem || !SAFE_THEME_STEM.test(previous.stem)) return undefined;
         const uri = vscodeApi.Uri.joinPath(context.globalStorageUri, 'custom-themes', previous.stem + '-color-theme.json');
         try {
             const bytes = await vscodeApi.workspace.fs.readFile(uri);
@@ -341,6 +343,51 @@ export function createVscodeThemeSink({ vscodeApi, context }) {
     }
 
     /**
+     * Older releases could lose ownership metadata after writing global overrides.
+     * Only clear an orphan when all three global sections match a saved document.
+     * @param {SettingsSection[]} current
+     * @returns {Promise<SettingsSection[]>}
+     */
+    async function restoreOrphanedOverrides([colors, tokens, semantic]) {
+        const workbenchKeys = Object.keys(colors).filter((key) => !key.startsWith('['));
+        // Require the complete Workbench palette from the older 183-color catalog or newer.
+        if (workbenchKeys.length < 183 || !Array.isArray(tokens.textMateRules) || !isPlainObject(semantic.rules)) {
+            return [colors, tokens, semantic];
+        }
+        /** @type {[string, import('vscode').FileType][]} */
+        let entries;
+        try {
+            entries = await vscodeApi.workspace.fs.readDirectory(customThemesDir);
+        } catch (error) {
+            if (error instanceof Error && 'code' in error && error.code === 'FileNotFound') return [colors, tokens, semantic];
+            throw error;
+        }
+
+        const liveColors = Object.fromEntries(workbenchKeys.map((key) => [key, colors[key]]));
+        for (const [filename, type] of entries) {
+            if (type !== vscodeApi.FileType.File || !filename.endsWith('-color-theme.json')) continue;
+            const uri = vscodeApi.Uri.joinPath(customThemesDir, filename);
+            let document;
+            try {
+                document = JSON.parse(new TextDecoder().decode(await vscodeApi.workspace.fs.readFile(uri)));
+            } catch (error) {
+                if (error instanceof SyntaxError || (error instanceof Error && 'code' in error && error.code === 'FileNotFound')) continue;
+                throw error;
+            }
+            if (document?.$schema !== 'vscode://schemas/color-theme' || document.semanticHighlighting !== true ||
+                !equal(liveColors, document.colors) || !equal(tokens.textMateRules, document.tokenColors) ||
+                !equal(semantic.rules, document.semanticTokenColors) || semantic.enabled !== true) continue;
+
+            const scopedColors = Object.fromEntries(Object.entries(colors).filter(([key]) => key.startsWith('[')));
+            const { textMateRules, ...remainingTokens } = tokens;
+            // A legacy write could have forced enabled=true. Its prior value is unavailable.
+            const { rules, ...remainingSemantic } = semantic;
+            return [scopedColors, remainingTokens, remainingSemantic];
+        }
+        return [colors, tokens, semantic];
+    }
+
+    /**
      * @param {SettingsSection[]} current
      * @param {ManagedCustomizations | undefined} previous
      * @returns {SettingsSection[]}
@@ -374,7 +421,7 @@ export function createVscodeThemeSink({ vscodeApi, context }) {
      * @returns {Promise<import('vscode').Uri>}
      */
     async function persistDocument(stem, doc, shouldApply) {
-        if (!/^[-a-z0-9#]+$/i.test(stem) || !isPlainObject(doc)) {
+        if (!SAFE_THEME_STEM.test(stem) || !isPlainObject(doc)) {
             throw new DomainValidationError('Invalid VS Code theme file name or document');
         }
         if (typeof vscodeApi.workspace.fs.createDirectory === 'function') {
@@ -407,7 +454,7 @@ export function createVscodeThemeSink({ vscodeApi, context }) {
         }
         const doc = payload.document ?? payload.themeDocument;
         const { stem, appearance } = payload;
-        if (typeof stem !== 'string' || !/^[-a-z0-9#]+$/i.test(stem)) {
+        if (typeof stem !== 'string' || !SAFE_THEME_STEM.test(stem)) {
             throw new DomainValidationError('writeTheme requires a non-empty stem');
         }
         if (!isPlainObject(doc)) {
@@ -420,10 +467,10 @@ export function createVscodeThemeSink({ vscodeApi, context }) {
         if (!isPlainObject(colors) || !Array.isArray(rules) || !isPlainObject(semantic) || typeof semanticHighlighting !== 'boolean') {
             throw new DomainValidationError('Invalid VSCode theme customizations');
         }
+        const before = currentSettings();
+        const restored = await restoreOrphanedOverrides(restoreSettings(before, previous));
         for (const theme of inactiveThemes) await persistDocument(theme.stem, theme.document, shouldApply);
         const fileUri = await persistDocument(stem, doc, shouldApply);
-        const before = currentSettings();
-        const restored = restoreSettings(before, previous);
         const [baseColors, baseTokens, baseSemantic] = restored.map((section) => readScoped(section, themeSelector));
         const flags = { enabled: semanticHighlighting };
         const userRules = Array.isArray(baseTokens.textMateRules) ? baseTokens.textMateRules : [];
@@ -461,18 +508,19 @@ export function createVscodeThemeSink({ vscodeApi, context }) {
     /** @returns {Promise<{ reset: true, clearedKeysCount: number }>} */
     async function clearTheme() {
         const managed = await recoverPendingWrite();
-        if (!managed) {
+        const before = currentSettings();
+        const restored = await restoreOrphanedOverrides(restoreSettings(before, managed));
+        if (!managed && equal(before, restored)) {
             if (context.globalState.get(MANAGED_CUSTOMIZATIONS_STATE_KEY)) {
                 await context.globalState.update(MANAGED_CUSTOMIZATIONS_STATE_KEY, undefined);
             }
             return { reset: true, clearedKeysCount: 0 };
         }
-        const before = currentSettings();
-        const next = restoreSettings(before, managed).map((section) => Object.keys(section).length ? section : undefined);
+        const next = restored.map((section) => Object.keys(section).length ? section : undefined);
         await commitSettings(before, next, managed, undefined);
         return {
             reset: true,
-            clearedKeysCount: [managed.colorKeys, managed.tokenRuleNames, managed.semanticKeys]
+            clearedKeysCount: [managed?.colorKeys, managed?.tokenRuleNames, managed?.semanticKeys]
                 .reduce((sum, items) => sum + (items?.length ?? 0), 0)
         };
     }

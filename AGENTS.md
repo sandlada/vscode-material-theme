@@ -149,6 +149,9 @@ VSCode has no dual-appearance file (`uiTheme` is per file), so the
 OpenCode one-file-two-appearances rule cannot carry over:
 
 - File: `md3-{variant}-{hue}-{light|dark|dark-oled}[-high|-reduced]-color-theme.json`
+- The interactive generator can add a custom name before the variant as
+  `md3-custom-{name}-{variant}-{source}-{appearance}[-high|-reduced]-color-theme.json`.
+  The display name preserves the entered label and appends the appearance and contrast.
 - All lowercase, single hyphens. `{variant}` is kebab-case (`tonal-spot`,
   `fruit-salad`, else lowercase); `{hue}` is the HCT hue number (`0-330`
   step `30`; `monochrome` only ships hue `0`, i.e. a single source but
@@ -179,7 +182,7 @@ OpenCode one-file-two-appearances rule cannot carry over:
 
 | Package / Path | Layer | Responsibility |
 |---|---|---|
-| `packages/domain` (`@md3-theme/domain`) | Domain | Pure color math, token catalog (`183` colors + `26` TextMate rules + `4` semantic tokens), mapping, syntax/semantic policies, contrast/slider/wash guards, `buildThemeDocument`, domain errors |
+| `packages/domain` (`@md3-theme/domain`) | Domain | Pure color math, token catalog (`190` colors + `26` TextMate rules + `4` semantic tokens), mapping, syntax/semantic policies, contrast/slider/wash guards, `buildThemeDocument`, domain errors |
 | `packages/application` (`@md3-theme/application`) | Application | Outbound port contracts (`ColorSchemeGeneratorPort`, `PaletteBankPort`, `ThemeImporterPort`, `ThemeSinkPort`) + use cases (`generate-theme`, `import-theme`, `generate-matrix`, `reset-custom-theme`) |
 | `packages/adapter-outbound-mcu` | Outbound Adapter | `createMcuSchemeGenerator()`, `createMcuPaletteBank()` wrapping `@sandlada/mcu-helper` & `@material/material-color-utilities` |
 | `packages/adapter-outbound-fs` | Outbound Adapter | `createFsThemeSink()` writing `*-color-theme.json` files and updating `package.json` `contributes.themes` |
@@ -198,7 +201,7 @@ Dev commands:
 
 ## Workflow (order matters; single-run + matrix DONE)
 
-1. `packages/domain/src/entities/token-catalog.js` â€” DONE (v1 source of truth): 183 workbench
+1. `packages/domain/src/entities/token-catalog.js` â€” DONE (v1 source of truth): 190 workbench
    color IDs (curated from `dark_modern.json`/`dark_vs.json`, incl. 6
    `menu.*` IDs so context menus use `surface` + `outlineVariant`
    border instead of the neutral fallback, 6

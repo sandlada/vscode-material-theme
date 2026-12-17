@@ -9,11 +9,11 @@ import {
 } from '../../packages/domain/src/index.js';
 
 describe('token-catalog', () => {
-    it('exposes the frozen v1 SSOT counts (183 colors, 26 token rules, 4 semantic keys)', () => {
-        expect(VSCODE_COLOR_KEYS).toHaveLength(183);
+    it('exposes the frozen v1 SSOT counts (190 colors, 26 token rules, 4 semantic keys)', () => {
+        expect(VSCODE_COLOR_KEYS).toHaveLength(190);
         expect(VSCODE_TOKEN_RULES).toHaveLength(26);
         expect(VSCODE_SEMANTIC_KEYS).toHaveLength(4);
-        expect(DEFAULT_TOKEN_CATALOG.colorKeys).toHaveLength(183);
+        expect(DEFAULT_TOKEN_CATALOG.colorKeys).toHaveLength(190);
         expect(DEFAULT_TOKEN_CATALOG.tokenRules).toHaveLength(26);
         expect(DEFAULT_TOKEN_CATALOG.semanticKeys).toHaveLength(4);
         expect(DEFAULT_TOKEN_CATALOG.isColorKey('editor.background')).toBe(true);
@@ -41,7 +41,7 @@ describe('token-catalog', () => {
             }
         });
 
-        expect(patched.colorKeys).toHaveLength(183);
+        expect(patched.colorKeys).toHaveLength(190);
         expect(patched.isColorKey('widget.shadow')).toBe(false);
         expect(patched.isColorKey('widget.border')).toBe(false);
         expect(patched.isColorKey('widget.outline')).toBe(true);
