@@ -17,7 +17,7 @@ function isPlainObject(value) {
 
 /**
  * Read the global-scoped configuration object for a key without pulling in workspace overrides.
- * @param {any} config
+ * @param {import('vscode').WorkspaceConfiguration} config
  * @param {string} key
  * @returns {Record<string, unknown>}
  */
@@ -29,7 +29,7 @@ function readGlobalObject(config, key) {
 
 /**
  * Determine whether the active VSCode color theme kind mismatches the generated appearance.
- * @param {any} vscodeApi
+ * @param {typeof import('vscode')} vscodeApi
  * @param {'light' | 'dark' | 'dark-oled'} appearance
  * @returns {boolean}
  */
@@ -48,66 +48,168 @@ function isThemeKindMismatch(vscodeApi, appearance) {
     return !darkKinds.has(kind);
 }
 
-/**
- * Strip previously managed keys from workbench.colorCustomizations.
- * @param {Record<string, unknown>} current
- * @param {readonly string[]} managedKeys
- * @returns {Record<string, unknown> | undefined}
- */
-function removeManagedWorkbenchColors(current, managedKeys) {
-    const next = { ...current };
-    for (const key of managedKeys) {
-        delete next[key];
+/** @typedef {{ before?: unknown, applied: unknown }} ManagedValue */
+/** @typedef {Record<string, ManagedValue>} ManagedValues */
+
+/** @param {unknown} a @param {unknown} b @returns {boolean} */
+function equal(a, b) {
+    if (Object.is(a, b)) return true;
+    if (Array.isArray(a) && Array.isArray(b)) {
+        return a.length === b.length && a.every((item, index) => equal(item, b[index]));
     }
-    return Object.keys(next).length > 0 ? next : undefined;
+    return isPlainObject(a) && isPlainObject(b) &&
+        Object.keys(a).length === Object.keys(b).length &&
+        Object.keys(a).every((key) => Object.hasOwn(b, key) && equal(a[key], b[key]));
+}
+
+/** @param {Record<string, unknown>} current @param {ManagedValues} owned */
+function restoreValues(current, owned) {
+    const restored = { ...current };
+    for (const [key, { before, applied }] of Object.entries(owned)) {
+        if (!Object.hasOwn(restored, key) || !equal(restored[key], applied)) continue;
+        if (before === undefined) delete restored[key];
+        else restored[key] = before;
+    }
+    return restored;
 }
 
 /**
- * Strip previously managed TextMate rules from editor.tokenColorCustomizations.
- * @param {Record<string, unknown>} current
- * @param {readonly string[]} managedRuleNames
- * @returns {Record<string, unknown> | undefined}
+ * Reverse only values this write changed, preserving later edits to other keys.
+ * @param {Record<string, unknown>} now
+ * @param {Record<string, unknown>} before
+ * @param {Record<string, unknown>} after
+ * @returns {Record<string, unknown>}
  */
-function removeManagedTokenColors(current, managedRuleNames) {
-    const next = { ...current };
-    if (Array.isArray(next.textMateRules) && managedRuleNames.length > 0) {
-        const managedSet = new Set(managedRuleNames);
-        const remaining = next.textMateRules.filter(
-            (rule) => !isPlainObject(rule) || typeof rule.name !== 'string' || !managedSet.has(rule.name)
-        );
-        if (remaining.length > 0) {
-            next.textMateRules = remaining;
-        } else {
-            delete next.textMateRules;
+function revertChanges(now, before, after) {
+    const result = { ...now };
+    for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+        if (equal(before[key], after[key])) continue;
+        if (equal(now[key], after[key])) {
+            if (Object.hasOwn(before, key)) result[key] = before[key];
+            else delete result[key];
+        } else if (isPlainObject(now[key]) && isPlainObject(after[key])) {
+            result[key] = revertChanges(now[key], isPlainObject(before[key]) ? before[key] : {}, after[key]);
         }
     }
-    return Object.keys(next).length > 0 ? next : undefined;
+    return result;
+}
+
+/** @param {Record<string, unknown>} base @param {Record<string, unknown>} incoming @returns {ManagedValues} */
+function trackValues(base, incoming) {
+    return Object.fromEntries(Object.entries(incoming).map(([key, applied]) => [
+        key, { before: Object.hasOwn(base, key) ? base[key] : undefined, applied }
+    ]));
 }
 
 /**
- * Strip previously managed semantic token rules from editor.semanticTokenColorCustomizations.
- * @param {Record<string, unknown>} current
- * @param {readonly string[]} managedSemanticKeys
- * @param {boolean} managedSemanticEnabled
- * @returns {Record<string, unknown> | undefined}
+ * Match extension rules from the end of the list where they were appended.
+ * @param {unknown[]} current
+ * @param {unknown[]} owned
+ * @returns {unknown[]}
  */
-function removeManagedSemanticColors(current, managedSemanticKeys, managedSemanticEnabled) {
-    const next = { ...current };
-    if (isPlainObject(next.rules) && managedSemanticKeys.length > 0) {
-        const nextRules = { ...next.rules };
-        for (const key of managedSemanticKeys) {
-            delete nextRules[key];
-        }
-        if (Object.keys(nextRules).length > 0) {
-            next.rules = nextRules;
-        } else {
-            delete next.rules;
+function restoreRules(current, owned) {
+    const rules = [...current];
+    for (const rule of [...owned].reverse()) {
+        for (let index = rules.length - 1; index >= 0; index--) {
+            if (!equal(rules[index], rule)) continue;
+            rules.splice(index, 1);
+            break;
         }
     }
-    if (managedSemanticEnabled && !next.rules) {
-        delete next.enabled;
+    return rules;
+}
+
+/**
+ * @typedef {Record<string, unknown>} SettingsSection
+ * @typedef {{
+ *   stem?: string, appearance?: string, fileUri?: string,
+ *   colorKeys?: string[], tokenRuleNames?: string[], semanticKeys?: string[],
+ *   managedSemanticEnabled?: boolean
+ * }} LegacyManagedCustomizations
+ * @typedef {LegacyManagedCustomizations & {
+ *   themeSelector?: string,
+ *   owned: {
+ *     colors: ManagedValues, rules: unknown[], semantic: ManagedValues, flags: ManagedValues,
+ *     hadRuleArray: boolean, hadSemanticRules: boolean
+ *   }
+ * }} ManagedCustomizations
+ * @typedef {{
+ *   pending: true, before: SettingsSection[], next: (SettingsSection | undefined | null)[],
+ *   previous?: LegacyManagedCustomizations | ManagedCustomizations
+ * }} PendingSettingsWrite
+ * @typedef {LegacyManagedCustomizations | ManagedCustomizations | PendingSettingsWrite} StoredSettings
+ */
+
+/**
+ * VS Code applies this selector only when the matching theme is displayed.
+ * @param {typeof import('vscode')} vscodeApi
+ * @param {'light' | 'dark' | 'dark-oled'} appearance
+ * @returns {string}
+ */
+function getThemeSelector(vscodeApi, appearance) {
+    const workbench = vscodeApi.workspace.getConfiguration('workbench');
+    const windowSettings = vscodeApi.workspace.getConfiguration('window');
+    const kind = vscodeApi.window.activeColorTheme.kind;
+    let key = 'colorTheme';
+    if (windowSettings.get('autoDetectHighContrast') && kind === vscodeApi.ColorThemeKind.HighContrast) {
+        key = 'preferredHighContrastColorTheme';
+    } else if (windowSettings.get('autoDetectHighContrast') && kind === vscodeApi.ColorThemeKind.HighContrastLight) {
+        key = 'preferredHighContrastLightColorTheme';
+    } else if (windowSettings.get('autoDetectColorScheme')) {
+        key = appearance === 'light' ? 'preferredLightColorTheme' : 'preferredDarkColorTheme';
     }
-    return Object.keys(next).length > 0 ? next : undefined;
+    const name = workbench.get(key);
+    if (typeof name !== 'string' || !name.trim() || /[\[\]*]/.test(name)) {
+        throw new DomainValidationError('Cannot scope colors to the configured VS Code theme');
+    }
+    return `[${name}]`;
+}
+
+/** @param {SettingsSection} section @param {string} selector @returns {SettingsSection} */
+function readScoped(section, selector) {
+    const block = section[selector];
+    return isPlainObject(block) ? block : {};
+}
+
+/**
+ * @param {SettingsSection} section
+ * @param {string} selector
+ * @param {SettingsSection} block
+ * @returns {SettingsSection}
+ */
+function replaceScoped(section, selector, block) {
+    const result = { ...section };
+    if (Object.keys(block).length) result[selector] = block;
+    else delete result[selector];
+    return result;
+}
+
+/**
+ * Legacy records lack original values. Only claim entries present in the saved theme.
+ * @param {LegacyManagedCustomizations} legacy
+ * @param {SettingsSection} document
+ * @returns {ManagedCustomizations}
+ */
+function migrateOwnership(legacy, document) {
+    /** @param {unknown} values @param {string[]} [keys] @returns {ManagedValues} */
+    function recorded(values, keys = []) {
+        if (!isPlainObject(values)) return {};
+        return trackValues({}, Object.fromEntries(Object.entries(values).filter(([key]) => keys.includes(key))));
+    }
+    const rules = Array.isArray(document.tokenColors) ? document.tokenColors.filter((rule) =>
+        isPlainObject(rule) && typeof rule.name === 'string' && legacy.tokenRuleNames?.includes(rule.name)
+    ) : [];
+    return {
+        ...legacy,
+        owned: {
+            colors: recorded(document.colors, legacy.colorKeys),
+            rules,
+            semantic: recorded(document.semanticTokenColors, legacy.semanticKeys),
+            flags: legacy.managedSemanticEnabled && document.semanticHighlighting === true ? { enabled: { applied: true } } : {},
+            hadRuleArray: rules.length === 0,
+            hadSemanticRules: !legacy.semanticKeys?.length
+        }
+    };
 }
 
 /**
@@ -115,14 +217,14 @@ function removeManagedSemanticColors(current, managedSemanticKeys, managedSemant
  * immediate global customizations while tracking managed keys in globalState.
  *
  * @param {{
- *   vscodeApi: any,
+ *   vscodeApi: typeof import('vscode'),
  *   context: {
- *     globalStorageUri: any,
- *     globalState: { get: (key: string) => any, update: (key: string, value: any) => Promise<void> | void }
+ *     globalStorageUri: import('vscode').Uri,
+ *     globalState: import('vscode').Memento
  *   }
  * }} deps
  * @returns {import('@md3-theme/application').ThemeSinkPort & {
- *   writeTheme: (payload: any) => Promise<{
+ *   writeTheme: (payload: import('@md3-theme/application').ThemeSinkWritePayload, shouldApply?: () => boolean) => Promise<{
  *     applied: true,
  *     fileUri: string,
  *     suggestReloadOrThemeSwitch: boolean
@@ -139,85 +241,215 @@ export function createVscodeThemeSink({ vscodeApi, context }) {
     }
 
     const globalTarget = vscodeApi.ConfigurationTarget?.Global ?? 1;
+    const customThemesDir = vscodeApi.Uri.joinPath(context.globalStorageUri, 'custom-themes');
+
+    const keys = [WORKBENCH_COLORS_KEY, TOKEN_COLORS_KEY, SEMANTIC_COLORS_KEY];
+    let queue = Promise.resolve();
+
+    /** @template T @param {() => Promise<T>} operation @returns {Promise<T>} */
+    function enqueue(operation) {
+        const result = queue.then(operation);
+        queue = result.then(() => undefined, () => undefined);
+        return result;
+    }
+
+    /** @returns {SettingsSection[]} */
+    function currentSettings() {
+        const config = vscodeApi.workspace.getConfiguration();
+        return keys.map((key) => readGlobalObject(config, key));
+    }
+
+    /**
+     * Consult the previous document before a same-stem write can replace it.
+     * @param {LegacyManagedCustomizations | ManagedCustomizations | undefined} previous
+     * @returns {Promise<ManagedCustomizations | undefined>}
+     */
+    async function resolveOwnership(previous) {
+        if (!previous) return undefined;
+        if ('owned' in previous) return previous;
+        /** @type {{ lastTheme?: { stem?: string, document?: SettingsSection } } | undefined} */
+        const session = context.globalState.get('md3Theme.activeSession');
+        const saved = session?.lastTheme;
+        if (saved?.document && (!previous.stem || saved.stem === previous.stem)) {
+            return migrateOwnership(previous, saved.document);
+        }
+        if (!previous.stem || !/^[-a-z0-9#]+$/i.test(previous.stem)) return undefined;
+        const uri = vscodeApi.Uri.joinPath(context.globalStorageUri, 'custom-themes', previous.stem + '-color-theme.json');
+        try {
+            const bytes = await vscodeApi.workspace.fs.readFile(uri);
+            const document = JSON.parse(new TextDecoder().decode(bytes));
+            if (!isPlainObject(document)) throw new DomainValidationError('Invalid saved theme document');
+            return migrateOwnership(previous, document);
+        } catch (error) {
+            if (error instanceof Error && 'code' in error && (error.code === 'FileNotFound' || error.code === 'ENOENT')) {
+                return undefined;
+            }
+            throw error;
+        }
+    }
+
+    /**
+     * Restore an interrupted settings write without discarding later edits.
+     * @returns {Promise<ManagedCustomizations | undefined>}
+     */
+    async function recoverPendingWrite() {
+        /** @type {StoredSettings | undefined} */
+        const journal = context.globalState.get(MANAGED_CUSTOMIZATIONS_STATE_KEY);
+        if (!journal || !('pending' in journal)) return resolveOwnership(journal);
+        const { before, next } = journal;
+        const config = vscodeApi.workspace.getConfiguration();
+        for (const [index, key] of keys.entries()) {
+            const current = readGlobalObject(vscodeApi.workspace.getConfiguration(), key);
+            const restored = revertChanges(current, before[index], next[index] ?? {});
+            if (equal(current, restored)) continue;
+            await config.update(key, Object.keys(restored).length ? restored : undefined, globalTarget);
+        }
+        await context.globalState.update(MANAGED_CUSTOMIZATIONS_STATE_KEY, journal.previous);
+        return resolveOwnership(journal.previous);
+    }
+
+    /**
+     * @param {SettingsSection[]} before
+     * @param {(SettingsSection | undefined)[]} next
+     * @param {ManagedCustomizations | undefined} previous
+     * @param {ManagedCustomizations | undefined} state
+     * @param {() => boolean} [shouldApply]
+     * @returns {Promise<void>}
+     */
+    async function commitSettings(before, next, previous, state, shouldApply = () => true) {
+        if (!shouldApply()) throw new DomainValidationError('Theme application was superseded');
+        await context.globalState.update(MANAGED_CUSTOMIZATIONS_STATE_KEY, { pending: true, before, next, previous });
+        try {
+            const config = vscodeApi.workspace.getConfiguration();
+            for (const [index, key] of keys.entries()) {
+                if (!shouldApply()) throw new DomainValidationError('Theme application was superseded');
+                if (equal(before[index], next[index] ?? {})) continue;
+                const current = readGlobalObject(vscodeApi.workspace.getConfiguration(), key);
+                if (!equal(current, before[index])) throw new DomainValidationError('Settings changed while applying the theme: ' + key);
+                await config.update(key, next[index], globalTarget);
+            }
+            if (!shouldApply()) throw new DomainValidationError('Theme application was superseded');
+            await context.globalState.update(MANAGED_CUSTOMIZATIONS_STATE_KEY, state);
+        } catch (error) {
+            try {
+                await recoverPendingWrite();
+            } catch (recoveryError) {
+                throw new AggregateError([error, recoveryError], 'Could not restore VS Code settings after a failed write');
+            }
+            throw error;
+        }
+    }
+
+    /**
+     * @param {SettingsSection[]} current
+     * @param {ManagedCustomizations | undefined} previous
+     * @returns {SettingsSection[]}
+     */
+    function restoreSettings(current, previous) {
+        if (!previous) return current;
+        const selector = previous.themeSelector;
+        const [colors, tokens, semantic] = selector
+            ? current.map((section) => readScoped(section, selector))
+            : current;
+        const baseTokens = { ...tokens };
+        if (Array.isArray(tokens.textMateRules)) {
+            const remaining = restoreRules(tokens.textMateRules, previous.owned.rules);
+            if (remaining.length || previous.owned.hadRuleArray) baseTokens.textMateRules = remaining;
+            else delete baseTokens.textMateRules;
+        }
+        const baseSemantic = restoreValues(semantic, previous.owned.flags);
+        if (isPlainObject(semantic.rules)) {
+            const remaining = restoreValues(semantic.rules, previous.owned.semantic);
+            if (Object.keys(remaining).length || previous.owned.hadSemanticRules) baseSemantic.rules = remaining;
+            else delete baseSemantic.rules;
+        }
+        const restored = [restoreValues(colors, previous.owned.colors), baseTokens, baseSemantic];
+        return selector ? current.map((section, index) => replaceScoped(section, selector, restored[index])) : restored;
+    }
+
+    /**
+     * @param {string} stem
+     * @param {SettingsSection} doc
+     * @param {() => boolean} shouldApply
+     * @returns {Promise<import('vscode').Uri>}
+     */
+    async function persistDocument(stem, doc, shouldApply) {
+        if (!/^[-a-z0-9#]+$/i.test(stem) || !isPlainObject(doc)) {
+            throw new DomainValidationError('Invalid VS Code theme file name or document');
+        }
+        if (typeof vscodeApi.workspace.fs.createDirectory === 'function') {
+            await vscodeApi.workspace.fs.createDirectory(customThemesDir);
+        }
+        if (!shouldApply()) throw new DomainValidationError('Theme application was superseded');
+        const fileUri = vscodeApi.Uri.joinPath(customThemesDir, `${stem}-color-theme.json`);
+        const encoded = new TextEncoder().encode(`${JSON.stringify(doc, null, 2)}\n`);
+        await vscodeApi.workspace.fs.writeFile(fileUri, encoded);
+        return fileUri;
+
+    }
 
     /**
      * Persist theme JSON to globalStorageUri and apply workbench/token/semantic customizations immediately.
      * @param {{
      *   stem: string,
      *   appearance: 'light' | 'dark' | 'dark-oled',
-     *   document?: Record<string, any>,
-     *   themeDocument?: Record<string, any>
+     *   document?: SettingsSection,
+     *   themeDocument?: SettingsSection
      * }} payload
+     * @param {() => boolean} [shouldApply]
+     * @param {readonly import('@md3-theme/application').ThemeSinkWritePayload[]} [inactiveThemes]
+     * @returns {Promise<{ applied: true, fileUri: string, suggestReloadOrThemeSwitch: boolean }>}
      */
-    async function writeTheme(payload) {
+    async function applyTheme(payload, shouldApply = () => true, inactiveThemes = []) {
+        if (!shouldApply()) throw new DomainValidationError('Theme application was superseded');
         if (!payload || typeof payload !== 'object') {
             throw new DomainValidationError('writeTheme requires a payload object');
         }
         const doc = payload.document ?? payload.themeDocument;
         const { stem, appearance } = payload;
-        if (typeof stem !== 'string' || stem.length === 0) {
+        if (typeof stem !== 'string' || !/^[-a-z0-9#]+$/i.test(stem)) {
             throw new DomainValidationError('writeTheme requires a non-empty stem');
         }
         if (!isPlainObject(doc)) {
             throw new DomainValidationError('writeTheme requires a theme document object');
         }
 
-        const customThemesDir = vscodeApi.Uri.joinPath(context.globalStorageUri, 'custom-themes');
-        if (typeof vscodeApi.workspace.fs.createDirectory === 'function') {
-            await vscodeApi.workspace.fs.createDirectory(customThemesDir);
+        const themeSelector = getThemeSelector(vscodeApi, appearance);
+        const previous = await recoverPendingWrite();
+        const { colors = {}, tokenColors: rules = [], semanticTokenColors: semantic = {}, semanticHighlighting = true } = doc;
+        if (!isPlainObject(colors) || !Array.isArray(rules) || !isPlainObject(semantic) || typeof semanticHighlighting !== 'boolean') {
+            throw new DomainValidationError('Invalid VSCode theme customizations');
         }
-        const fileUri = vscodeApi.Uri.joinPath(customThemesDir, `${stem}-color-theme.json`);
-        const encoded = new TextEncoder().encode(`${JSON.stringify(doc, null, 2)}\n`);
-        await vscodeApi.workspace.fs.writeFile(fileUri, encoded);
-
-        const config = vscodeApi.workspace.getConfiguration();
-        const previous = context.globalState.get(MANAGED_CUSTOMIZATIONS_STATE_KEY) ?? {};
-        const prevColorKeys = Array.isArray(previous.colorKeys) ? previous.colorKeys : [];
-        const prevTokenRuleNames = Array.isArray(previous.tokenRuleNames) ? previous.tokenRuleNames : [];
-        const prevSemanticKeys = Array.isArray(previous.semanticKeys) ? previous.semanticKeys : [];
-        const prevManagedEnabled = Boolean(previous.managedSemanticEnabled);
-
-        const baseColors = removeManagedWorkbenchColors(readGlobalObject(config, WORKBENCH_COLORS_KEY), prevColorKeys) ?? {};
-        const nextColorEntries = isPlainObject(doc.colors) ? doc.colors : {};
-        const nextColors = { ...baseColors, ...nextColorEntries };
-        await config.update(WORKBENCH_COLORS_KEY, nextColors, globalTarget);
-
-        const baseTokens = removeManagedTokenColors(readGlobalObject(config, TOKEN_COLORS_KEY), prevTokenRuleNames) ?? {};
-        const existingRules = Array.isArray(baseTokens.textMateRules) ? baseTokens.textMateRules : [];
-        const incomingRules = Array.isArray(doc.tokenColors) ? doc.tokenColors : [];
-        const nextTokens = {
-            ...baseTokens,
-            textMateRules: [...existingRules, ...incomingRules]
-        };
-        await config.update(TOKEN_COLORS_KEY, nextTokens, globalTarget);
-
-        const baseSemantic = removeManagedSemanticColors(
-            readGlobalObject(config, SEMANTIC_COLORS_KEY),
-            prevSemanticKeys,
-            prevManagedEnabled
-        ) ?? {};
-        const existingSemanticRules = isPlainObject(baseSemantic.rules) ? baseSemantic.rules : {};
-        const incomingSemantic = isPlainObject(doc.semanticTokenColors) ? doc.semanticTokenColors : {};
-        const hadEnabled = 'enabled' in baseSemantic;
-        const nextSemantic = {
-            ...baseSemantic,
-            enabled: doc.semanticHighlighting ?? true,
-            rules: { ...existingSemanticRules, ...incomingSemantic }
-        };
-        await config.update(SEMANTIC_COLORS_KEY, nextSemantic, globalTarget);
-
+        for (const theme of inactiveThemes) await persistDocument(theme.stem, theme.document, shouldApply);
+        const fileUri = await persistDocument(stem, doc, shouldApply);
+        const before = currentSettings();
+        const restored = restoreSettings(before, previous);
+        const [baseColors, baseTokens, baseSemantic] = restored.map((section) => readScoped(section, themeSelector));
+        const flags = { enabled: semanticHighlighting };
+        const userRules = Array.isArray(baseTokens.textMateRules) ? baseTokens.textMateRules : [];
+        const userSemantic = isPlainObject(baseSemantic.rules) ? baseSemantic.rules : {};
+        /** @type {ManagedCustomizations} */
         const managedState = {
-            stem,
-            appearance,
-            fileUri: typeof fileUri.toString === 'function' ? fileUri.toString() : String(fileUri),
-            colorKeys: Object.keys(nextColorEntries),
-            tokenRuleNames: incomingRules
-                .map((rule) => (isPlainObject(rule) ? rule.name : undefined))
-                .filter((name) => typeof name === 'string' && name.length > 0),
-            semanticKeys: Object.keys(incomingSemantic),
-            managedSemanticEnabled: !hadEnabled
+            stem, appearance, themeSelector, fileUri: fileUri.toString(),
+            colorKeys: Object.keys(colors),
+            tokenRuleNames: rules.map((rule) => rule.name).filter(Boolean),
+            semanticKeys: Object.keys(semantic),
+            owned: {
+                colors: trackValues(baseColors, colors),
+                rules,
+                semantic: trackValues(userSemantic, semantic),
+                flags: trackValues(baseSemantic, flags),
+                hadRuleArray: Array.isArray(baseTokens.textMateRules),
+                hadSemanticRules: isPlainObject(baseSemantic.rules)
+            }
         };
-        await context.globalState.update(MANAGED_CUSTOMIZATIONS_STATE_KEY, managedState);
+        const blocks = [
+            { ...baseColors, ...colors },
+            { ...baseTokens, textMateRules: [...userRules, ...rules] },
+            { ...baseSemantic, ...flags, rules: { ...userSemantic, ...semantic } }
+        ];
+        const next = restored.map((section, index) => replaceScoped(section, themeSelector, blocks[index]));
+        await commitSettings(before, next, previous, managedState, shouldApply);
 
         return {
             applied: true,
@@ -226,44 +458,44 @@ export function createVscodeThemeSink({ vscodeApi, context }) {
         };
     }
 
-    /**
-     * Remove only the customizations managed by this extension and clear globalState.
-     */
-    async function resetTheme() {
-        const managed = context.globalState.get(MANAGED_CUSTOMIZATIONS_STATE_KEY);
-        if (!isPlainObject(managed)) {
+    /** @returns {Promise<{ reset: true, clearedKeysCount: number }>} */
+    async function clearTheme() {
+        const managed = await recoverPendingWrite();
+        if (!managed) {
+            if (context.globalState.get(MANAGED_CUSTOMIZATIONS_STATE_KEY)) {
+                await context.globalState.update(MANAGED_CUSTOMIZATIONS_STATE_KEY, undefined);
+            }
             return { reset: true, clearedKeysCount: 0 };
         }
-
-        const config = vscodeApi.workspace.getConfiguration();
-        const colorKeys = Array.isArray(managed.colorKeys) ? managed.colorKeys : [];
-        const tokenRuleNames = Array.isArray(managed.tokenRuleNames) ? managed.tokenRuleNames : [];
-        const semanticKeys = Array.isArray(managed.semanticKeys) ? managed.semanticKeys : [];
-        const managedSemanticEnabled = Boolean(managed.managedSemanticEnabled);
-
-        const nextColors = removeManagedWorkbenchColors(readGlobalObject(config, WORKBENCH_COLORS_KEY), colorKeys);
-        await config.update(WORKBENCH_COLORS_KEY, nextColors, globalTarget);
-
-        const nextTokens = removeManagedTokenColors(readGlobalObject(config, TOKEN_COLORS_KEY), tokenRuleNames);
-        await config.update(TOKEN_COLORS_KEY, nextTokens, globalTarget);
-
-        const nextSemantic = removeManagedSemanticColors(
-            readGlobalObject(config, SEMANTIC_COLORS_KEY),
-            semanticKeys,
-            managedSemanticEnabled
-        );
-        await config.update(SEMANTIC_COLORS_KEY, nextSemantic, globalTarget);
-
-        await context.globalState.update(MANAGED_CUSTOMIZATIONS_STATE_KEY, undefined);
-
+        const before = currentSettings();
+        const next = restoreSettings(before, managed).map((section) => Object.keys(section).length ? section : undefined);
+        await commitSettings(before, next, managed, undefined);
         return {
             reset: true,
-            clearedKeysCount: colorKeys.length + tokenRuleNames.length + semanticKeys.length
+            clearedKeysCount: [managed.colorKeys, managed.tokenRuleNames, managed.semanticKeys]
+                .reduce((sum, items) => sum + (items?.length ?? 0), 0)
+        };
+    }
+
+    /**
+     * Save inactive documents first so an inactive write failure leaves the active settings intact.
+     * @param {readonly import('@md3-theme/application').ThemeSinkWritePayload[]} themes
+     * @param {import('@md3-theme/application').ThemeSinkWritePayload['appearance']} appearance
+     * @param {() => boolean} [shouldApply]
+     * @returns {Promise<{ directory: string }>}
+     */
+    async function applyThemeSet(themes, appearance, shouldApply = () => true) {
+        const active = themes.find((theme) => theme.appearance === appearance);
+        if (!active) throw new DomainValidationError('Theme set is missing its active appearance');
+        await applyTheme(active, shouldApply, themes.filter((theme) => theme !== active));
+        return {
+            directory: customThemesDir.scheme === 'file' ? customThemesDir.fsPath : customThemesDir.toString(true)
         };
     }
 
     return Object.freeze({
-        writeTheme,
-        resetTheme
+        writeTheme: (payload, shouldApply) => enqueue(() => applyTheme(payload, shouldApply)),
+        writeThemeSet: (themes, appearance, shouldApply) => enqueue(() => applyThemeSet(themes, appearance, shouldApply)),
+        resetTheme: () => enqueue(clearTheme)
     });
 }

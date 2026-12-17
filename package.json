@@ -46,6 +46,9 @@
   "engines": {
     "vscode": "^1.80.0"
   },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "contributes": {
     "commands": [
       {
@@ -57,10 +60,51 @@
         "title": "MD3 Theme: Import External Theme (Matugen / JSON / XML)"
       },
       {
+        "command": "md3Theme.exportTheme",
+        "title": "MD3 Theme: Export Current Theme"
+      },
+      {
         "command": "md3Theme.resetCustomTheme",
         "title": "MD3 Theme: Reset Custom Theme"
       }
     ],
+    "configuration": {
+      "title": "MD3 Material Theme",
+      "properties": {
+        "md3Theme.preferDarkOled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Use pitch-black OLED surface when VSCode is in Dark mode for generated or imported MD3 themes."
+        },
+        "md3Theme.allowContrastWarnings": {
+          "type": "boolean",
+          "default": false,
+          "description": "Allow generated, imported, or overridden MD3 themes with measured contrast warnings. Invalid theme structures are still rejected."
+        },
+        "md3Theme.roleOverrides": {
+          "type": "object",
+          "default": {},
+          "description": "MD3 role overrides used for custom themes and the selected built-in MD3 theme.",
+          "properties": {
+            "colors": {
+              "type": "object",
+              "default": {},
+              "description": "Workbench color ID overrides mapped to MD3 role names (e.g. {\"editorGroupHeader.tabsBackground\": \"surface\"}) or { role, alpha } for entries that already use transparency. Fixed Git and diagnostic palette entries cannot be changed."
+            },
+            "tokenColors": {
+              "type": "object",
+              "default": {},
+              "description": "Syntax rule overrides mapped to MD3 role names or #RRGGBB hex (e.g. {\"comment\": \"onSurfaceVariant\"})."
+            },
+            "semanticColors": {
+              "type": "object",
+              "default": {},
+              "description": "Semantic token overrides mapped to MD3 role names or #RRGGBB hex (e.g. {\"stringLiteral\": \"primary\"})."
+            }
+          }
+        }
+      }
+    },
     "themes": [
       {
         "label": "MD3:Monochrome 0 Light",
