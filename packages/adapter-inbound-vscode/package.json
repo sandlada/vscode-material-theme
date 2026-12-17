@@ -1,0 +1,14 @@
+{
+  "name": "@md3-theme/adapter-inbound-vscode",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "VSCode inbound adapter (Command Palette handlers) for Material Design 3 themes.",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "dependencies": {
+    "@md3-theme/application": "workspace:*"
+  }
+}
