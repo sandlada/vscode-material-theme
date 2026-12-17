@@ -1,3 +1,5 @@
+/** @typedef {import('./entities/token-mapping.js').VscodeColorValue} VscodeColorValue */
+
 export {
     ContrastViolationError,
     DomainValidationError,

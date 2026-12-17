@@ -34,7 +34,15 @@ const LIGHT_CORE_SNAKE = {
     on_surface: '#1f1f1f',
     on_surface_variant: '#444746',
     outline: '#747775',
-    outline_variant: '#c4c7c5'
+    outline_variant: '#c4c7c5',
+    surface_container_lowest: '#fdfdfd',
+    surface_container_low: '#f5f6f7',
+    surface_container: '#eef0f2',
+    surface_container_high: '#e8eaed',
+    surface_container_highest: '#dfe1e5',
+    surface_bright: '#fcfcfc',
+    background: '#fcfcfc',
+    shadow: '#000000'
 };
 
 const DARK_CORE_SNAKE = {
@@ -52,7 +60,15 @@ const DARK_CORE_SNAKE = {
     on_surface: '#e3e3e3',
     on_surface_variant: '#c4c7c5',
     outline: '#8e918f',
-    outline_variant: '#444746'
+    outline_variant: '#444746',
+    surface_container_lowest: '#101114',
+    surface_container_low: '#141519',
+    surface_container: '#1b1c21',
+    surface_container_high: '#212228',
+    surface_container_highest: '#282a2f',
+    surface_bright: '#313238',
+    background: '#121316',
+    shadow: '#000000'
 };
 
 const LIGHT_CORE_CAMEL = {
@@ -70,7 +86,15 @@ const LIGHT_CORE_CAMEL = {
     onSurface: '#1f1f1f',
     onSurfaceVariant: '#444746',
     outline: '#747775',
-    outlineVariant: '#c4c7c5'
+    outlineVariant: '#c4c7c5',
+    surfaceContainerLowest: '#fdfdfd',
+    surfaceContainerLow: '#f5f6f7',
+    surfaceContainer: '#eef0f2',
+    surfaceContainerHigh: '#e8eaed',
+    surfaceContainerHighest: '#dfe1e5',
+    surfaceBright: '#fcfcfc',
+    background: '#fcfcfc',
+    shadow: '#000000'
 };
 
 const DARK_CORE_CAMEL = {
@@ -88,7 +112,15 @@ const DARK_CORE_CAMEL = {
     onSurface: '#e3e3e3',
     onSurfaceVariant: '#c4c7c5',
     outline: '#8e918f',
-    outlineVariant: '#444746'
+    outlineVariant: '#444746',
+    surfaceContainerLowest: '#101114',
+    surfaceContainerLow: '#141519',
+    surfaceContainer: '#1b1c21',
+    surfaceContainerHigh: '#212228',
+    surfaceContainerHighest: '#282a2f',
+    surfaceBright: '#313238',
+    background: '#121316',
+    shadow: '#000000'
 };
 
 describe('ThemeImporterPort adapters', () => {
@@ -104,7 +136,7 @@ describe('ThemeImporterPort adapters', () => {
     describe('MatugenJsonImporter', () => {
         const importer = createMatugenJsonImporter();
 
-        it('parses appearance-keyed matugen JSON, converts snake_case, maps amoled, and fills safe surface tokens', () => {
+        it('parses appearance-keyed matugen JSON, converts snake_case, maps amoled, and preserves explicit surface tokens', () => {
             const raw = JSON.stringify({
                 name: 'Wallpaper Forest',
                 image: '/tmp/forest.png',
@@ -305,5 +337,92 @@ ${toColorTags({ ...DARK_CORE_CAMEL, surface: '#000000' })}
         expect(result.themes).toHaveLength(2);
         expect(themeSink.written[0].fileName).toBe('end-to-end-import-light-color-theme.json');
         expect(themeSink.written[1].fileName).toBe('end-to-end-import-dark-color-theme.json');
+    });
+
+    it('accepts rgb(...) / rgba(...) strings and { rgb } entries in Matugen JSON', () => {
+        const importer = createMatugenJsonImporter();
+        const toRgb = (hex) => {
+            const r = parseInt(hex.slice(1, 3), 16);
+            const g = parseInt(hex.slice(3, 5), 16);
+            const b = parseInt(hex.slice(5, 7), 16);
+            return `rgb(${r}, ${g}, ${b})`;
+        };
+        const toSnakeRgbMap = (roles) =>
+            Object.fromEntries(
+                Object.entries(roles).map(([k, v], idx) => [
+                    k.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`),
+                    idx % 2 === 0 ? toRgb(v) : { rgb: toRgb(v) }
+                ])
+            );
+
+        const result = importer.importTheme(
+            JSON.stringify({
+                colors: {
+                    light: toSnakeRgbMap(LIGHT_CORE_CAMEL),
+                    dark: toSnakeRgbMap(DARK_CORE_CAMEL)
+                }
+            })
+        );
+        expect(result.appearances.light.surface).toBe(argbFromHex(LIGHT_CORE_CAMEL.surface));
+        expect(result.appearances.dark.primary).toBe(argbFromHex(DARK_CORE_CAMEL.primary));
+
+        expect(() =>
+            importer.importTheme(
+                JSON.stringify({
+                    colors: {
+                        light: { ...toSnakeRgbMap(LIGHT_CORE_CAMEL), surface: 'rgb(300, 0, 0)' },
+                        dark: toSnakeRgbMap(DARK_CORE_CAMEL)
+                    }
+                })
+            )
+        ).toThrow(DomainValidationError);
+    });
+});
+
+describe('strict import contracts', () => {
+    const appearances = { light: LIGHT_CORE_CAMEL, dark: DARK_CORE_CAMEL };
+
+    it('auto-selects Matugen for role keyed strings', async () => {
+        const colors = Object.fromEntries(Object.keys(appearances.light).map((key) => [
+            key, { light: appearances.light[key], dark: appearances.dark[key] }
+        ]));
+        const themeSink = createFakeThemeSinkPort();
+        const execute = createImportThemeUseCase({
+            importers: createDefaultImporters(), paletteBank: createFakePaletteBankPort(), themeSink
+        }).execute;
+        expect((await execute({ rawContent: { colors } })).importerId).toBe('matugen-json');
+    });
+
+    it('rejects absent, unknown, duplicate and transparent scheme roles', () => {
+        const importer = createGenericJsonImporter();
+        const { surfaceContainerHighest, ...incomplete } = appearances.dark;
+        expect(() => importer.importTheme({ appearances: { ...appearances, dark: incomplete } })).toThrow(/surfaceContainerHighest/);
+        for (const color of [{ surfaceContaner: '#123456' }, { surface_container: '#123456' }, { primary: 'rgba(0, 0, 0, .4)' }]) {
+            expect(() => importer.importTheme({
+                appearances: { ...appearances, dark: { ...appearances.dark, ...color } }
+            })).toThrow(InvalidTokenError);
+        }
+    });
+
+    it.each([{ comment: 'garbage' }, { typo: '#abcdef' }])('rejects invalid TextMate patches %j', (tokenColors) => {
+        expect(() => createGenericJsonImporter().importTheme({
+            appearances, tokenPatches: { tokenColors }
+        })).toThrow(InvalidTokenError);
+    });
+
+    it('rejects missing or nonblack OLED and never persists a partial import', async () => {
+        const themeSink = createFakeThemeSinkPort();
+        const execute = createImportThemeUseCase({
+            importers: createDefaultImporters(), paletteBank: createFakePaletteBankPort(), themeSink
+        }).execute;
+        const options = { appearances: ['light', 'dark-oled'], allowContrastWarnings: true };
+        await expect(execute({ rawContent: { appearances }, options })).rejects.toThrow(/no dark-oled/);
+        await expect(execute({
+            rawContent: { appearances: { ...appearances, 'dark-oled': appearances.dark } }, options
+        })).rejects.toThrow(/pitch-black/);
+        await expect(execute({
+            rawContent: { appearances: { ...appearances, dark: { ...appearances.dark, onSurface: appearances.dark.surface } } }
+        })).rejects.toThrow(/contrast|unreadable/i);
+        expect(themeSink.written).toEqual([]);
     });
 });

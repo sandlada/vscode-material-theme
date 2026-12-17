@@ -215,3 +215,84 @@ describe('ResetCustomThemeUseCase', () => {
         expect(() => createResetCustomThemeUseCase({ themeSink })).toThrow(DomainValidationError);
     });
 });
+
+describe('roleOverrides resolution', () => {
+    it('resolves MD3 role names for colors, tokenColors, and semanticColors and fails fast on unknown roles', async () => {
+        const schemeGenerator = createFakeSchemeGeneratorPort();
+        const paletteBank = createFakePaletteBankPort();
+        const themeSink = createFakeThemeSinkPort();
+
+        const useCase = createGenerateThemeUseCase({ schemeGenerator, paletteBank, themeSink });
+        const result = await useCase.execute({
+            variant: 'Expressive',
+            sourceHex: '#6750A4',
+            appearances: ['dark'],
+            roleOverrides: {
+                colors: { 'editorGroupHeader.tabsBackground': 'surface' },
+                tokenColors: { comment: 'onSurfaceVariant' },
+                semanticColors: { stringLiteral: 'primary' }
+            }
+        });
+
+        const doc = result.themes[0].document;
+        expect(doc.colors['editorGroupHeader.tabsBackground']).toBe(doc.colors['editor.background']);
+        const commentRule = doc.tokenColors.find((r) => r.name === 'comment');
+        expect(commentRule?.settings?.foreground).toBe('#c4c7c5');
+        expect(doc.semanticTokenColors.stringLiteral).toBe('#a8c7fa');
+
+        await expect(useCase.execute({
+            variant: 'Expressive',
+            sourceHex: '#6750A4',
+            appearances: ['dark'],
+            roleOverrides: {
+                tokenColors: { comment: 'nonExistentRole' }
+            }
+        })).rejects.toThrow(DomainValidationError);
+    });
+});
+
+describe('final theme document validation', () => {
+    const input = { variant: 'TonalSpot', sourceHex: '#6750a4', appearances: ['dark'] };
+    function setup() {
+        const themeSink = createFakeThemeSinkPort();
+        const { execute } = createGenerateThemeUseCase({
+            schemeGenerator: createFakeSchemeGeneratorPort(), paletteBank: createFakePaletteBankPort(), themeSink
+        });
+        return { execute, themeSink };
+    }
+
+    it.each([{ tokenColors: { string: 'surface' } }, { semanticColors: { stringLiteral: 'surface' } }])(
+        'checks final overridden foregrounds %j', async (roleOverrides) => {
+            const { execute, themeSink } = setup();
+            await expect(execute({ ...input, roleOverrides })).rejects.toThrow(ContrastViolationError);
+            expect(themeSink.written).toEqual([]);
+            const result = await execute({ ...input, roleOverrides, allowContrastWarnings: true });
+            expect(result.warnings.some((warning) => warning.includes('ratio 1.00'))).toBe(true);
+        }
+    );
+
+    it.each([
+        { colors: { focusBorder: { role: 'primary', alpha: 'gg' } } },
+        { colors: { 'menu.foreground': { role: 'surfaceContainer', alpha: 'ff' } } },
+        { colors: { 'gitDecoration.addedResourceForeground': 'primary' } },
+        { colors: { 'diffEditor.insertedLineBackground': 'primary' } },
+        { colors: 'malformed' },
+        { unknown: {} }
+    ])('rejects structural overrides even with contrast warnings enabled %j', async (roleOverrides) => {
+        const { execute, themeSink } = setup();
+        await expect(execute({ ...input, roleOverrides, allowContrastWarnings: true })).rejects.toThrow(DomainValidationError);
+        expect(themeSink.written).toEqual([]);
+    });
+
+    it.each([{ variant: 'constructor' }, { sourceHex: '#12345678' }, { appearances: ['toString'] }])(
+        'rejects malformed input %j', async (patch) => {
+            await expect(setup().execute({ ...input, ...patch })).rejects.toThrow(DomainValidationError);
+        }
+    );
+
+    it('rejects an override that makes the OLED editor background nonblack', async () => {
+        await expect(setup().execute({
+            ...input, appearances: ['dark-oled'], roleOverrides: { colors: { 'editor.background': 'surfaceContainerLow' } }
+        })).rejects.toThrow(/pitch-black/);
+    });
+});

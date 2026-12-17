@@ -1,3 +1,12 @@
+/** @typedef {import('./ports/outbound/theme-sink-port.js').ThemeSinkPort} ThemeSinkPort */
+/** @typedef {import('./ports/outbound/theme-sink-port.js').ThemeSinkWritePayload} ThemeSinkWritePayload */
+/** @typedef {import('./ports/outbound/theme-sink-port.js').ThemeManifestEntry} ThemeManifestEntry */
+/** @typedef {import('./ports/outbound/color-scheme-generator-port.js').ColorSchemeGeneratorPort} ColorSchemeGeneratorPort */
+/** @typedef {import('./ports/outbound/palette-bank-port.js').PaletteBankPort} PaletteBankPort */
+/** @typedef {import('./ports/outbound/theme-importer-port.js').ThemeImporterPort} ThemeImporterPort */
+/** @typedef {import('./ports/outbound/theme-importer-port.js').ThemeTokenPatches} ThemeTokenPatches */
+/** @typedef {import('./ports/outbound/theme-importer-port.js').ImportedThemeData} ImportedThemeData */
+
 export {
     assertColorSchemeGeneratorPort
 } from './ports/outbound/color-scheme-generator-port.js';
@@ -29,3 +38,5 @@ export {
 export {
     createResetCustomThemeUseCase
 } from './usecases/reset-custom-theme/reset-custom-theme-usecase.js';
+
+export { isMatrixThemeStem, normalizeRoleOverrides } from './usecases/shared/theme-pipeline.js';

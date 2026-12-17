@@ -32,11 +32,11 @@ function stripXmlPreamble(input) {
  */
 function importAndroidResources(root, options) {
     /** @type {Record<string, string>} */
-    const lightRaw = {};
+    const lightRaw = Object.create(null);
     /** @type {Record<string, string>} */
-    const darkRaw = {};
+    const darkRaw = Object.create(null);
     /** @type {Record<string, string>} */
-    const oledRaw = {};
+    const oledRaw = Object.create(null);
     let hasOled = false;
 
     for (const child of root.children) {
@@ -54,6 +54,8 @@ function importAndroidResources(root, options) {
             throw new DomainValidationError(`${IMPORTER_ID}: empty role name in '${colorName}'`);
         }
 
+        const target = matched.appearance === 'light' ? lightRaw : matched.appearance === 'dark' ? darkRaw : oledRaw;
+        if (Object.hasOwn(target, roleKey)) throw new DomainValidationError(IMPORTER_ID + ': duplicate role ' + colorName);
         const hexValue = child.text.trim();
         if (matched.appearance === 'light') {
             lightRaw[roleKey] = hexValue;
@@ -72,7 +74,7 @@ function importAndroidResources(root, options) {
     }
 
     const appearances = {
-        light: normalizeAppearanceRoles(lightRaw, `${IMPORTER_ID}.light`),
+        light: normalizeAppearanceRoles(lightRaw, `${IMPORTER_ID}.light`, true),
         dark: normalizeAppearanceRoles(darkRaw, `${IMPORTER_ID}.dark`),
         ...(hasOled ? { 'dark-oled': normalizeAppearanceRoles(oledRaw, `${IMPORTER_ID}.dark-oled`) } : {})
     };
@@ -103,7 +105,8 @@ function importMd3ThemeXml(root, options) {
         }
 
         /** @type {Record<string, string>} */
-        const roles = {};
+        const roles = Object.create(null);
+        if (Object.hasOwn(rawAppearances, key)) throw new DomainValidationError(IMPORTER_ID + ": duplicate appearance " + key);
         for (const child of section.children) {
             if (child.tag !== 'color') {
                 throw new DomainValidationError(
@@ -116,6 +119,7 @@ function importMd3ThemeXml(root, options) {
                     `${IMPORTER_ID}: <color> inside <${section.tag}> requires a non-empty 'name' attribute`
                 );
             }
+            if (Object.hasOwn(roles, roleName.trim())) throw new DomainValidationError(IMPORTER_ID + ": duplicate role " + roleName);
             roles[roleName.trim()] = child.text.trim();
         }
         rawAppearances[key] = roles;
@@ -126,7 +130,7 @@ function importMd3ThemeXml(root, options) {
     }
 
     const appearances = {
-        light: normalizeAppearanceRoles(rawAppearances.light, `${IMPORTER_ID}.light`),
+        light: normalizeAppearanceRoles(rawAppearances.light, `${IMPORTER_ID}.light`, true),
         dark: normalizeAppearanceRoles(rawAppearances.dark, `${IMPORTER_ID}.dark`),
         ...(rawAppearances['dark-oled']
             ? { 'dark-oled': normalizeAppearanceRoles(rawAppearances['dark-oled'], `${IMPORTER_ID}.dark-oled`) }

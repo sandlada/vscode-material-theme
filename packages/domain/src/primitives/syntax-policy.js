@@ -134,9 +134,10 @@ export const SYNTAX_SEMANTIC_SOURCE = Object.freeze({
  * @param {Record<number, Record<number, number>>} bank
  * @param {Record<number, number>} neutralBank
  * @param {string} rule
+ * @param {(warning: string) => void} [warn]
  * @returns {{ argb: number, tone: number }}
  */
-function resolveOne(hue, tier, appearance, floors, backgrounds, bank, neutralBank, rule) {
+function resolveOne(hue, tier, appearance, floors, backgrounds, bank, neutralBank, rule, warn) {
     if (appearance !== 'light' && appearance !== 'dark') {
         throw new DomainValidationError(`unknown appearance '${appearance}' (expected light|dark)`);
     }
@@ -168,9 +169,10 @@ function resolveOne(hue, tier, appearance, floors, backgrounds, bank, neutralBan
         const edge = appearance === 'light' ? tonesFor[0] : tonesFor[100];
         return calculateContrastRatio(edge, bg).toFixed(2);
     });
-    throw new ContrastViolationError(
-        `palette tone unreachable for rule '${rule}' (hue ${hue}, ${appearance}, floor ${floor}, bg ratios ${ratios.join('/')})`
-    );
+    const message = `palette tone unreachable for rule '${rule}' (hue ${hue}, ${appearance}, floor ${floor}, bg ratios ${ratios.join('/')})`;
+    if (!warn) throw new ContrastViolationError(message);
+    warn(message);
+    return { argb: tonesFor[tone], tone };
 }
 
 /**
@@ -181,9 +183,10 @@ function resolveOne(hue, tier, appearance, floors, backgrounds, bank, neutralBan
  *   `[editorBg, selectionBg, inactiveSelectionBg]`
  * @param {PaletteBank} paletteBank
  * @param {import('../entities/token-catalog.js').TokenCatalog} [catalog]
+ * @param {(warning: string) => void} [warn]
  * @returns {{ readonly tokenColors: Record<string, number>, readonly tokenTones: Record<string, number>, readonly semanticColors: Record<string, number> }}
  */
-export function resolveSyntaxPalettes(appearance, contrastGroup, backgrounds, paletteBank, catalog = DEFAULT_TOKEN_CATALOG) {
+export function resolveSyntaxPalettes(appearance, contrastGroup, backgrounds, paletteBank, catalog = DEFAULT_TOKEN_CATALOG, warn) {
     if (!Array.isArray(backgrounds) || backgrounds.length === 0) {
         throw new DomainValidationError('resolveSyntaxPalettes requires a non-empty backgrounds array');
     }
@@ -206,7 +209,7 @@ export function resolveSyntaxPalettes(appearance, contrastGroup, backgrounds, pa
         if (tier !== 'text' && tier !== 'muted') {
             throw new InvalidTokenError(`unknown tier '${tier}' for rule '${rule}'`);
         }
-        const { argb, tone } = resolveOne(hue, tier, appearance, floors, backgrounds, bank, neutralBank, rule);
+        const { argb, tone } = resolveOne(hue, tier, appearance, floors, backgrounds, bank, neutralBank, rule, warn);
         tokenColors[rule] = argb;
         tokenTones[rule] = tone;
     }

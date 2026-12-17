@@ -93,7 +93,7 @@ export const VSCODE_COLOR_BASE = Object.freeze({
     'tab.activeBackground': 'primaryContainer',
     'tab.activeForeground': 'onPrimaryContainer',
     'tab.activeBorderTop': 'primary',
-    'tab.inactiveBackground': 'surfaceVariant',
+    'tab.inactiveBackground': 'surfaceContainerLow',
     'tab.inactiveForeground': 'onSurfaceVariant',
     'tab.hoverBackground': 'surfaceContainerHighest',
     'tab.hoverForeground': 'onSurface',
@@ -105,7 +105,7 @@ export const VSCODE_COLOR_BASE = Object.freeze({
     'tab.unfocusedActiveForeground': 'onSurface',
     'tab.unfocusedHoverBackground': 'surfaceContainerHighest',
     'tab.unfocusedHoverForeground': 'onSurface',
-    'tab.unfocusedInactiveBackground': 'surfaceVariant',
+    'tab.unfocusedInactiveBackground': 'surfaceContainerLow',
     'tab.unfocusedInactiveForeground': 'onSurfaceVariant',
     'modernTab.activeBackground': 'surfaceContainerHighest',
     'modernTab.activeForeground': 'onSurface',
@@ -113,7 +113,7 @@ export const VSCODE_COLOR_BASE = Object.freeze({
     'modernTab.hoverForeground': 'onSurface',
     'modernEditorTab.activeBackground': 'surfaceContainerHighest',
     'modernEditorTab.activeForeground': 'onSurface',
-    'modernEditorTab.inactiveBackground': 'surfaceVariant',
+    'modernEditorTab.inactiveBackground': 'surfaceContainerLow',
     'modernEditorTab.hoverBackground': 'surfaceContainerHighest',
     'modernEditorTab.hoverForeground': 'onSurfaceVariant',
     'modernEditorTab.activeHoverBackground': 'surfaceContainerHighest',
@@ -217,12 +217,12 @@ export const VSCODE_COLOR_LIGHT_POPUP = Object.freeze({
 
 /** Dark-mode top-level popup layer. */
 export const VSCODE_COLOR_DARK_POPUP = Object.freeze({
-    'dropdown.listBackground': 'surfaceBright',
-    'menu.background': 'surfaceBright',
+    'dropdown.listBackground': 'surfaceContainer',
+    'menu.background': 'surfaceContainer',
     'quickInput.background': 'surface',
-    'notifications.background': 'surfaceBright',
-    'menu.selectionBackground': 'surfaceContainerHigh',
-    'quickInputList.focusBackground': 'surfaceContainerHigh'
+    'notifications.background': 'surfaceContainer',
+    'menu.selectionBackground': 'surfaceContainerHighest',
+    'quickInputList.focusBackground': 'surfaceContainerHighest'
 });
 
 /** Translucent washes + drop feedback. */

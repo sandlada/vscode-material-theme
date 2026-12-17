@@ -44,7 +44,7 @@ export function createGenericJsonImporter() {
 
             const light = normalizeAppearanceRoles(
                 /** @type {Record<string, string>} */ (rawAppearances.light),
-                `${IMPORTER_ID}.appearances.light`
+                `${IMPORTER_ID}.appearances.light`, true
             );
             const dark = normalizeAppearanceRoles(
                 /** @type {Record<string, string>} */ (rawAppearances.dark),

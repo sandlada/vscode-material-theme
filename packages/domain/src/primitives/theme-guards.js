@@ -58,6 +58,7 @@ export const TEXT_PAIRS = Object.freeze([
     ['notifications.foreground', 'notifications.background'],
     ['terminal.foreground', 'terminal.background'],
     ['terminal.foreground', 'terminal.selectionBackground'],
+    ['editor.foreground', 'editor.selectionBackground'],
     ['editor.foreground', 'editor.inactiveSelectionBackground'],
     ['menu.foreground', 'menu.background'],
     ['menu.selectionForeground', 'menu.selectionBackground'],
@@ -73,6 +74,12 @@ export const MUTED_PAIRS = Object.freeze([
     ['input.placeholderForeground', 'input.background'],
     ['editorLineNumber.foreground', 'editor']
 ]);
+
+const DISTINCT_BACKGROUNDS = [
+    ['editor.selectionBackground', 'editor.background'],
+    ['editor.inactiveSelectionBackground', 'editor.background'],
+    ['menu.selectionBackground', 'menu.background']
+];
 
 /** Blended-selection checks: [foreground ID, wash ID, underlying background ID]. */
 export const BLEND_PAIRS = Object.freeze([
@@ -111,6 +118,13 @@ export function guardContrast(schemeAppearance, mapping, label, textFloor) {
         if (typeof value !== 'string') return null;
         return schemeAppearance[value] ?? null;
     };
+    for (const [highlight, surface] of DISTINCT_BACKGROUNDS) {
+        const selected = intOf(highlight);
+        const base = intOf(surface);
+        if (selected !== null && base !== null && rgbDistance(selected, base) === 0) {
+            throw new DomainValidationError(`${label}: ${highlight} is indistinguishable from ${surface}`);
+        }
+    }
     const check = (fgInt, bgInt, floor, tier, what) => {
         if (fgInt === null || bgInt === null) return;
         const ratio = calculateContrastRatio(fgInt, bgInt);
@@ -169,7 +183,7 @@ export function guardSliderTranslucency(mapping, label) {
  * @param {readonly number[]} selectionBgs
  * @param {'default' | 'reduced' | 'high'} contrastGroup
  * @param {string} label
- * @param {readonly { key: string }[]} [tokenRules]
+ * @param {readonly { key: string, tier?: string }[]} [tokenRules]
  */
 export function guardSyntaxContrast(
     tokenColors,
@@ -185,14 +199,13 @@ export function guardSyntaxContrast(
     for (const rule of tokenRules) {
         const argb = tokenColors[rule.key];
         if (argb === undefined) {
-            violations.push(`syntax missing rule ${rule.key}`);
-            continue;
+            throw new DomainValidationError(`syntax missing rule ${rule.key}`);
         }
-        const tier = SYNTAX_TIER_BY_RULE[rule.key];
+        const tier = rule.tier ?? SYNTAX_TIER_BY_RULE[rule.key];
         const floor = tier === 'muted' ? 3.0 : textFloor;
         const worst = Math.min(...[editorBg, ...selectionBgs].map((bg) => calculateContrastRatio(argb, bg)));
         if (worst < floor) {
-            violations.push(`syntax ${rule.key} (T${tokenTones[rule.key]}) ratio ${worst.toFixed(2)} < ${floor}`);
+            violations.push(`syntax ${rule.key} (${tokenTones[rule.key] === undefined ? 'resolved color' : 'T' + tokenTones[rule.key]}) ratio ${worst.toFixed(2)} < ${floor}`);
         }
     }
     if (violations.length > 0) {
@@ -214,7 +227,7 @@ export function guardSyntaxContrast(
  *   syntax: { tokenColors: Record<string, number> },
  *   contrastGroup: 'default' | 'reduced' | 'high',
  *   label: string,
- *   tokenRules?: readonly { key: string }[]
+ *   tokenRules?: readonly { key: string, tier?: string }[]
  * }} params
  */
 export function guardDiffWashContrast({
@@ -236,8 +249,7 @@ export function guardDiffWashContrast({
         const value = mapping.colors[id];
         const washArgb = semanticInts[id];
         if (typeof value !== 'object' || value === null || /** @type {{ tier?: unknown }} */ (value).tier !== 'wash' || typeof washArgb !== 'number') {
-            violations.push(`diff wash '${id}' must be { palette, tier: 'wash', alpha }, got ${JSON.stringify(value)}`);
-            continue;
+            throw new DomainValidationError(`diff wash '${id}' must be { palette, tier: 'wash', alpha }, got ${JSON.stringify(value)}`);
         }
         const alpha = /** @type {{ alpha: string }} */ (value).alpha;
         const blended = blendInt(washArgb, editorBg, alpha);
@@ -252,7 +264,7 @@ export function guardDiffWashContrast({
                 violations.push(`diff wash ${id} syntax missing rule ${rule.key}`);
                 continue;
             }
-            const tier = SYNTAX_TIER_BY_RULE[rule.key];
+            const tier = rule.tier ?? SYNTAX_TIER_BY_RULE[rule.key];
             const floor = tier === 'muted' ? 3.0 : textFloor;
             const ratio = calculateContrastRatio(argb, blended);
             if (ratio < floor) {

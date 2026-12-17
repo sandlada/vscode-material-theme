@@ -1,5 +1,4 @@
-import { mkdir, readdir, rm } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { createGenerateMatrixUseCase } from '@md3-theme/application';
 import {
     createMcuPaletteBank,
@@ -11,17 +10,13 @@ import {
     parseMatrixCliArgs
 } from '@md3-theme/adapter-inbound-cli';
 
+/** @param {readonly string[]} argv
+ * @returns {Promise<void>}
+ */
 async function main(argv) {
     const parsed = parseMatrixCliArgs(argv);
     const outDir = resolve(process.cwd(), parsed.outDir);
     const manifestPath = resolve(process.cwd(), 'package.json');
-
-    await mkdir(outDir, { recursive: true });
-    for (const entry of await readdir(outDir)) {
-        if (entry.startsWith('md3-') && entry.endsWith('-color-theme.json')) {
-            await rm(join(outDir, entry));
-        }
-    }
 
     const schemeGenerator = createMcuSchemeGenerator();
     const paletteBank = createMcuPaletteBank();

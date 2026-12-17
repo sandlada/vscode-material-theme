@@ -23,9 +23,8 @@ function toPlainRoleMap(rawMap) {
     /** @type {Record<string, number>} */
     const out = {};
     for (const [role, value] of Object.entries(rawMap)) {
-        if (typeof value === 'number' && Number.isInteger(value)) {
-            out[role] = value;
-        }
+        if (!Number.isInteger(value)) throw new DomainValidationError('Invalid MCU color for role ' + role);
+        out[role] = /** @type {number} */ (value);
     }
     return Object.freeze(out);
 }
@@ -57,7 +56,7 @@ export function createMcuSchemeGenerator() {
             oled = false
         } = input;
 
-        if (!(variant in VARIANTS)) {
+        if (!Object.hasOwn(VARIANTS, variant)) {
             throw new DomainValidationError(
                 `unknown variant '${variant}' (expected ${Object.keys(VARIANTS).join('|')})`
             );

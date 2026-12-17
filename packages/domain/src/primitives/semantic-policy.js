@@ -147,13 +147,11 @@ export function guardSemanticContrast(appearance, schemeAppearance, colors, sema
     for (const id of SEMANTIC_BACKGROUND_IDS) {
         const role = colors[id];
         if (typeof role !== 'string') {
-            violations.push(`semantic background '${id}' must be an opaque role string, got ${JSON.stringify(role)}`);
-            continue;
+            throw new DomainValidationError(`semantic background '${id}' must be an opaque role string, got ${JSON.stringify(role)}`);
         }
         const int = schemeAppearance[role];
         if (int === undefined) {
-            violations.push(`semantic background role '${role}' (${id}) missing from generated scheme`);
-            continue;
+            throw new DomainValidationError(`semantic background role '${role}' (${id}) missing from generated scheme`);
         }
         backgrounds.push([id, int]);
     }
@@ -163,8 +161,7 @@ export function guardSemanticContrast(appearance, schemeAppearance, colors, sema
         const value = /** @type {SemanticColorValue} */ (colors[key]);
         if (value.tier === 'wash') {
             if (!SEMANTIC_DIFF_WASH_IDS.includes(key)) {
-                violations.push(`wash tier on non-diff ID '${key}' (wash is diffEditor.*Background only)`);
-                continue;
+                throw new DomainValidationError(`wash tier on non-diff ID '${key}' (wash is diffEditor.*Background only)`);
             }
             const expectPalette = key.startsWith('diffEditor.inserted') ? 'green' : 'red';
             if (value.palette !== expectPalette) {

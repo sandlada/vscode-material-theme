@@ -20,7 +20,9 @@ import { DomainValidationError } from '@md3-theme/domain';
  * }} ThemeManifestEntry
  *
  * @typedef {{
- *   writeTheme: (payload: ThemeSinkWritePayload) => unknown | Promise<unknown>,
+ *   writeTheme: (payload: ThemeSinkWritePayload, shouldApply?: () => boolean) => unknown | Promise<unknown>,
+ *   writeThemeSet?: (themes: readonly ThemeSinkWritePayload[], activeAppearance: ThemeSinkWritePayload['appearance'], shouldApply?: () => boolean) => Promise<{ directory: string }>,
+ *   writeMatrix?: (themes: readonly ThemeSinkWritePayload[]) => Promise<readonly ThemeManifestEntry[]>,
  *   resetTheme?: (options?: Record<string, unknown>) => unknown | Promise<unknown>,
  *   writeManifest?: (entries: readonly ThemeManifestEntry[], options?: Record<string, unknown>) => unknown | Promise<unknown>
  * }} ThemeSinkPort
@@ -38,6 +40,12 @@ export function assertThemeSinkPort(port) {
     const candidate = /** @type {Record<string, unknown>} */ (port);
     if (typeof candidate.writeTheme !== 'function') {
         throw new DomainValidationError('ThemeSinkPort.writeTheme must be a function');
+    }
+    if (candidate.writeThemeSet !== undefined && typeof candidate.writeThemeSet !== 'function') {
+        throw new DomainValidationError('ThemeSinkPort.writeThemeSet must be a function when provided');
+    }
+    if (candidate.writeMatrix !== undefined && typeof candidate.writeMatrix !== 'function') {
+        throw new DomainValidationError('ThemeSinkPort.writeMatrix must be a function when provided');
     }
     if (candidate.resetTheme !== undefined && typeof candidate.resetTheme !== 'function') {
         throw new DomainValidationError('ThemeSinkPort.resetTheme must be a function when provided');

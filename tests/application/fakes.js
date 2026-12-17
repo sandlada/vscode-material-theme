@@ -162,8 +162,13 @@ export function createFakeThemeSinkPort({ withReset = true, withManifest = true 
         };
     }
     if (withManifest) {
-        port.writeManifest = (entries, options) => {
-            manifests.push({ entries, options });
+        port.writeMatrix = async (themes) => {
+            written.push(...themes);
+            const entries = themes.map(({ themeName, uiTheme, fileName }) => ({
+                label: themeName, uiTheme, path: './themes/' + fileName
+            }));
+            manifests.push({ entries });
+            return entries;
         };
     }
     return port;

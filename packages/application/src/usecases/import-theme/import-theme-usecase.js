@@ -51,7 +51,9 @@ export function createImportThemeUseCase({
      *     variant?: string,
      *     contrast?: 'default' | 'high' | 'reduced',
      *     appearances?: readonly ('light' | 'dark' | 'dark-oled')[],
+     *     roleOverrides?: import('../../ports/outbound/theme-importer-port.js').ThemeTokenPatches,
      *     allowContrastWarnings?: boolean,
+     *     shouldApply?: () => boolean,
      *     stemPrefix?: string
      *   } & Record<string, unknown>
      * }} input
@@ -61,6 +63,9 @@ export function createImportThemeUseCase({
             throw new DomainValidationError('importTheme requires an input object');
         }
         const { rawContent, importerId, options = {} } = input;
+        if (!options || typeof options !== 'object' || Array.isArray(options)) {
+            throw new DomainValidationError('importTheme options must be an object');
+        }
 
         let selectedImporter;
         if (importerId !== undefined) {
@@ -97,14 +102,17 @@ export function createImportThemeUseCase({
             ...(imported.sourceMeta !== undefined ? { palettes: imported.sourceMeta } : {})
         });
 
-        const variant = options.variant ?? 'TonalSpot';
+        const { variant = 'TonalSpot', contrast = 'default', appearances = ['light', 'dark'] } = options;
         assertSupportedVariant(variant);
-        const contrast = options.contrast ?? 'default';
         const profile = assertContrastProfile(contrast);
-        const targetAppearances = assertAppearances(options.appearances ?? ['light', 'dark']);
-        const allowContrastWarnings = Boolean(options.allowContrastWarnings);
+        const targetAppearances = assertAppearances(appearances);
+        const allowContrastWarnings = options.allowContrastWarnings === undefined ? false : options.allowContrastWarnings;
         const stemPrefix = options.stemPrefix ? slugifyThemeName(options.stemPrefix) : slugifyThemeName(imported.name);
 
+        const { shouldApply } = options;
+        if (shouldApply !== undefined && typeof shouldApply !== 'function') {
+            throw new DomainValidationError('shouldApply must be a function');
+        }
         const bankData = await paletteBank.getBank();
         const themes = [];
         const allWarnings = [];
@@ -112,7 +120,8 @@ export function createImportThemeUseCase({
         for (const appearance of targetAppearances) {
             const meta = APPEARANCE_META[appearance];
             let schemeAppearance;
-            if (appearance === 'dark-oled' && imported.appearances['dark-oled']) {
+            if (appearance === 'dark-oled') {
+                if (!imported.appearances['dark-oled']) throw new DomainValidationError('Imported theme has no dark-oled appearance');
                 const oledScheme = createColorScheme({
                     light: imported.appearances.light,
                     dark: imported.appearances['dark-oled']
@@ -135,6 +144,7 @@ export function createImportThemeUseCase({
                 themeName,
                 paletteBank: bankData,
                 tokenPatches: imported.tokenPatches,
+                roleOverrides: options.roleOverrides,
                 allowContrastWarnings,
                 catalog,
                 label
@@ -150,8 +160,12 @@ export function createImportThemeUseCase({
                 document,
                 warnings
             };
-            await themeSink.writeTheme(payload);
             themes.push(payload);
+        }
+
+        for (const theme of themes) {
+            if (shouldApply && !shouldApply()) throw new DomainValidationError('Theme application was superseded');
+            await themeSink.writeTheme(theme, shouldApply);
         }
 
         return {

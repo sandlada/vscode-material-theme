@@ -1,26 +1,24 @@
-import { argbFromHex, DomainValidationError } from '@md3-theme/domain';
+import { argbFromHex, DEFAULT_TOKEN_CATALOG, DomainValidationError, InvalidTokenError, resolveVscodeMapping, VSCODE_TOKEN_BASE } from '@md3-theme/domain';
 
-/**
- * Core MD3 roles required for every imported appearance so downstream
- * VSCode mappings and contrast guards never operate on incomplete schemes.
- */
-export const REQUIRED_CORE_ROLES = Object.freeze([
-    'primary',
-    'onPrimary',
-    'primaryContainer',
-    'onPrimaryContainer',
-    'secondary',
-    'secondaryContainer',
-    'onSecondaryContainer',
-    'tertiary',
-    'error',
-    'onError',
-    'surface',
-    'onSurface',
-    'onSurfaceVariant',
-    'outline',
-    'outlineVariant'
+const workbenchRoles = new Set(
+    ['light', 'dark'].flatMap((appearance) => Object.values(resolveVscodeMapping(appearance, 'default', 'TonalSpot').colors)
+        .flatMap((value) => typeof value === 'string' ? [value] : 'role' in value ? [value.role] : []))
+);
+
+// Standard Material roles that can also appear in full scheme exports.
+const knownRoles = new Set([
+    ...workbenchRoles, ...Object.values(VSCODE_TOKEN_BASE),
+    'background', 'onBackground', 'shadow', 'scrim', 'surfaceTint', 'surfaceDim', 'surfaceVariant', 'surfaceBright',
+    'inverseOnSurface', 'inversePrimary', 'inverseSurface', 'errorContainer', 'onErrorContainer',
+    'neutralPaletteKeyColor', 'neutralVariantPaletteKeyColor', 'errorPaletteKeyColor', 'errorDim',
+    ...['primary', 'secondary', 'tertiary'].flatMap((role) => {
+        const cap = role[0].toUpperCase() + role.slice(1);
+        return [role + 'Container', role + 'Dim', role + 'Fixed', role + 'FixedDim', role + 'PaletteKeyColor',
+            'on' + cap, 'on' + cap + 'Container', 'on' + cap + 'Fixed', 'on' + cap + 'FixedVariant'];
+    })
 ]);
+
+const requiredRoles = new Set([...workbenchRoles].filter((role) => role !== 'surfaceBright'));
 
 /**
  * Convert a snake_case or kebab-case role key to camelCase while preserving
@@ -82,15 +80,52 @@ export function tryParseJsonObject(rawContent) {
 }
 
 /**
- * Normalize a raw role->hex map into validated ARGB integers, fail-fast on
- * missing required core roles, and fill optional 2025 surface tokens only when
- * explicitly safe from existing surface roles.
+ * Parse a color string (`#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb(r, g, b)`, or
+ * `rgba(r, g, b, a)`) into an unsigned 32-bit ARGB integer.
+ * @param {string} rawValue
+ * @returns {number}
+ */
+export function parseColorToArgb(rawValue) {
+    const trimmed = rawValue.trim();
+    if (trimmed.startsWith('#')) {
+        return argbFromHex(trimmed);
+    }
+    const rgbMatch = /^(rgb|rgba)\(\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)(?:\s*,\s*([+-]?(?:\d+(?:\.\d+)?|\.\d+)%?))?\s*\)$/i.exec(trimmed);
+    if (!rgbMatch) {
+        return argbFromHex(trimmed);
+    }
+    if ((rgbMatch[1].toLowerCase() === 'rgba') !== (rgbMatch[5] !== undefined)) {
+        throw new InvalidTokenError('Invalid channel count in ' + rawValue);
+    }
+    const channels = [Number(rgbMatch[2]), Number(rgbMatch[3]), Number(rgbMatch[4])];
+    if (channels.some((c) => !Number.isFinite(c) || c < 0 || c > 255)) {
+        throw new DomainValidationError(`Invalid rgb/rgba channel in '${rawValue}' (expected 0-255)`);
+    }
+    const [r, g, b] = channels.map((c) => Math.round(c));
+    let a = 255;
+    if (rgbMatch[5] !== undefined) {
+        const rawAlpha = rgbMatch[5];
+        const parsedAlpha = rawAlpha.endsWith('%')
+            ? Number(rawAlpha.slice(0, -1)) / 100
+            : Number(rawAlpha);
+        if (!Number.isFinite(parsedAlpha) || parsedAlpha < 0 || parsedAlpha > 1) {
+            throw new DomainValidationError(`Invalid rgba alpha in '${rawValue}' (expected 0-1)`);
+        }
+        a = Math.round(parsedAlpha * 255);
+    }
+    return ((a & 0xff) << 24) | ((r & 0xff) << 16) | ((g & 0xff) << 8) | (b & 0xff);
+}
+
+/**
+ * Normalize a raw role->color map into validated ARGB integers, fail-fast on
+ * missing or unknown roles. Scheme roles are opaque colors.
  *
  * @param {Record<string, string>} rawRoles
  * @param {string} contextLabel
+ * @param {boolean} [light]
  * @returns {Record<string, number>}
  */
-export function normalizeAppearanceRoles(rawRoles, contextLabel) {
+export function normalizeAppearanceRoles(rawRoles, contextLabel, light = false) {
     if (!rawRoles || typeof rawRoles !== 'object' || Array.isArray(rawRoles)) {
         throw new DomainValidationError(`${contextLabel}: appearance must be a non-null role map`);
     }
@@ -100,48 +135,17 @@ export function normalizeAppearanceRoles(rawRoles, contextLabel) {
     for (const [rawKey, rawValue] of Object.entries(rawRoles)) {
         const role = toCamelRole(rawKey);
         if (typeof rawValue !== 'string') {
-            throw new DomainValidationError(`${contextLabel}.${role}: expected hex color string, got ${typeof rawValue}`);
+            throw new DomainValidationError(`${contextLabel}.${role}: expected color string, got ${typeof rawValue}`);
         }
-        resolved[role] = argbFromHex(rawValue);
+        if (!knownRoles.has(role)) throw new InvalidTokenError(contextLabel + ': unknown MD3 role ' + role);
+        if (Object.hasOwn(resolved, role)) throw new InvalidTokenError(contextLabel + ': duplicate MD3 role ' + role);
+        const argb = parseColorToArgb(rawValue);
+        if (argb >>> 24 !== 255) throw new InvalidTokenError(contextLabel + '.' + role + ' requires an opaque color');
+        resolved[role] = argb;
     }
-
-    const missing = REQUIRED_CORE_ROLES.filter((role) => !(role in resolved));
-    if (missing.length > 0) {
-        throw new DomainValidationError(
-            `${contextLabel}: missing required core MD3 roles: ${missing.join(', ')}`,
-            { missing }
-        );
-    }
-
-    // Explicitly safe fallbacks for optional 2025 surface/utility tokens.
-    if (!('background' in resolved)) {
-        resolved.background = resolved.surface;
-    }
-    if (!('shadow' in resolved)) {
-        resolved.shadow = argbFromHex('#000000');
-    }
-    if (!('surfaceBright' in resolved)) {
-        resolved.surfaceBright = resolved.surface;
-    }
-    if (!('surfaceContainerLowest' in resolved)) {
-        resolved.surfaceContainerLowest = resolved.surface;
-    }
-    if (!('surfaceContainerLow' in resolved)) {
-        resolved.surfaceContainerLow = resolved.surfaceContainer ?? resolved.surface;
-    }
-    if (!('surfaceContainer' in resolved)) {
-        resolved.surfaceContainer = resolved.surfaceContainerLow ?? resolved.surfaceVariant ?? resolved.surface;
-    }
-    if (!('surfaceContainerHigh' in resolved)) {
-        resolved.surfaceContainerHigh = resolved.surfaceContainer ?? resolved.surfaceVariant ?? resolved.surface;
-    }
-    if (!('surfaceContainerHighest' in resolved)) {
-        resolved.surfaceContainerHighest = resolved.surfaceContainerHigh ?? resolved.surfaceVariant ?? resolved.surface;
-    }
-    if (!('surfaceVariant' in resolved)) {
-        resolved.surfaceVariant = resolved.surfaceContainerHighest;
-    }
-
+    const expected = light ? [...requiredRoles, 'surfaceBright'] : [...requiredRoles];
+    const missing = expected.filter((role) => !Object.hasOwn(resolved, role));
+    if (missing.length) throw new DomainValidationError(contextLabel + ': missing required core MD3 roles: ' + missing.join(', '));
     return resolved;
 }
 
@@ -157,14 +161,24 @@ export function validateTokenPatches(rawPatches, importerId) {
         throw new DomainValidationError(`${importerId}: tokenPatches must be an object`);
     }
     const patches = /** @type {Record<string, unknown>} */ (rawPatches);
-    const allowedKeys = new Set(['colors', 'tokenColors', 'semanticColors']);
+    const validators = {
+        colors: DEFAULT_TOKEN_CATALOG.isColorKey,
+        tokenColors: DEFAULT_TOKEN_CATALOG.isTokenRule,
+        semanticColors: DEFAULT_TOKEN_CATALOG.isSemanticKey
+    };
     for (const key of Object.keys(patches)) {
-        if (!allowedKeys.has(key)) {
+        if (!Object.hasOwn(validators, key)) {
             throw new DomainValidationError(`${importerId}: unknown tokenPatches section '${key}'`);
         }
         const section = patches[key];
-        if (section !== undefined && (!section || typeof section !== 'object' || Array.isArray(section))) {
+        if (!section || typeof section !== 'object' || Array.isArray(section)) {
             throw new DomainValidationError(`${importerId}: tokenPatches.${key} must be an object`);
+        }
+        for (const [token, value] of Object.entries(section)) {
+            if (!validators[key](token)) throw new InvalidTokenError(importerId + ': unknown token ' + token);
+            if (key !== 'colors' && (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value))) {
+                throw new InvalidTokenError(importerId + ': expected opaque #RRGGBB for ' + token);
+            }
         }
     }
     return /** @type {import('@md3-theme/application').ThemeTokenPatches} */ (patches);

@@ -162,8 +162,9 @@ describe('Hexagonal architecture layer boundaries', () => {
         }
     });
 
-    it('forbids relative path escapes out of any package in packages/*/src/**/*.{js,mjs}', () => {
-        for (const { dirName, dirPath } of packages) {
+    it('validates workspace imports and forbids relative path escapes in packages/*/src/**/*.{js,mjs}', () => {
+        for (const { dirName, dirPath, manifest } of packages) {
+            const allowed = new Set(collectAllDeps(manifest));
             const srcDir = path.join(dirPath, 'src');
             const files = listSourceFiles(srcDir);
             expect(files.length, `packages/${dirName}/src must contain source files`).toBeGreaterThan(0);
@@ -172,7 +173,10 @@ describe('Hexagonal architecture layer boundaries', () => {
                 const content = fs.readFileSync(filePath, 'utf8');
                 const specifiers = extractModuleSpecifiers(content);
                 for (const spec of specifiers) {
-                    if (spec.startsWith('.')) {
+                    if (spec.startsWith(WORKSPACE_PREFIX)) {
+                        const packageName = spec.split('/').slice(0, 2).join('/');
+                        expect(allowed.has(packageName), `${filePath} imports undeclared package '${spec}'`).toBe(true);
+                    } else if (spec.startsWith('.')) {
                         const resolved = path.resolve(path.dirname(filePath), spec);
                         const rel = path.relative(dirPath, resolved);
                         const escapesPackage = rel.startsWith('..') || path.isAbsolute(rel);

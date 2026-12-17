@@ -1,4 +1,5 @@
 import {
+    argbFromHex,
     assertMappingMatchesCatalog,
     assertValidPaletteBank,
     buildThemeDocument,
@@ -11,6 +12,9 @@ import {
     guardSemanticContrast,
     guardSliderTranslucency,
     guardSyntaxContrast,
+    InvalidTokenError,
+    normalizeHex,
+    SYNTAX_TIER_BY_RULE,
     resolveSemanticColors,
     resolveSyntaxPalettes,
     resolveVscodeMapping,
@@ -45,13 +49,34 @@ export const APPEARANCE_META = Object.freeze({
     'dark-oled': Object.freeze({ schemeKey: 'dark', uiTheme: 'vs-dark', label: 'Dark OLED', oled: true })
 });
 
+/** @param {string} variant @returns {readonly number[]} */
+export function matrixHuesFor(variant) {
+    return variant === 'Monochrome' ? [0] : MATRIX_HUES;
+}
+
+const matrixStems = new Set();
+for (const variant of SUPPORTED_VARIANTS) {
+    for (const hue of matrixHuesFor(variant)) {
+        for (const appearance of Object.keys(APPEARANCE_META)) {
+            for (const { slug } of Object.values(CONTRAST_PROFILES)) {
+                matrixStems.add(`md3-${VARIANT_SLUGS[variant]}-${hue}-${appearance}${slug}`);
+            }
+        }
+    }
+}
+
+/** @param {string} stem @returns {boolean} */
+export function isMatrixThemeStem(stem) {
+    return matrixStems.has(stem);
+}
+
 /**
  * Validate and return variant metadata.
  * @param {string} variant
  * @returns {string}
  */
 export function assertSupportedVariant(variant) {
-    if (typeof variant !== 'string' || !(variant in VARIANT_SLUGS)) {
+    if (typeof variant !== 'string' || !Object.hasOwn(VARIANT_SLUGS, variant)) {
         throw new DomainValidationError(
             `unknown variant '${variant}' (expected ${SUPPORTED_VARIANTS.join('|')})`
         );
@@ -62,9 +87,10 @@ export function assertSupportedVariant(variant) {
 /**
  * Validate and return contrast profile.
  * @param {string} [contrast]
+ * @returns {{level: number, slug: string, labelSuffix: string, group: string, textFloor: number}}
  */
 export function assertContrastProfile(contrast = 'default') {
-    if (typeof contrast !== 'string' || !(contrast in CONTRAST_PROFILES)) {
+    if (typeof contrast !== 'string' || !Object.hasOwn(CONTRAST_PROFILES, contrast)) {
         throw new DomainValidationError(
             `unknown contrast '${contrast}' (expected ${Object.keys(CONTRAST_PROFILES).join('|')})`
         );
@@ -82,12 +108,13 @@ export function assertAppearances(appearances) {
         throw new DomainValidationError('appearances must be a non-empty array of light|dark|dark-oled');
     }
     for (const item of appearances) {
-        if (typeof item !== 'string' || !(item in APPEARANCE_META)) {
+        if (typeof item !== 'string' || !Object.hasOwn(APPEARANCE_META, item)) {
             throw new DomainValidationError(
                 `unknown appearance '${item}' (expected ${Object.keys(APPEARANCE_META).join('|')})`
             );
         }
     }
+    if (new Set(appearances).size !== appearances.length) throw new DomainValidationError('Duplicate appearances');
     return /** @type {readonly ('light' | 'dark' | 'dark-oled')[]} */ (appearances);
 }
 
@@ -123,6 +150,97 @@ function runContrastGuard(fn, allowContrastWarnings, warnings) {
 }
 
 /**
+ * @param {unknown} value
+ * @param {string} label
+ * @returns {Record<string, unknown>}
+ */
+function assertRecord(value, label) {
+    if (!value || typeof value !== 'object' || ![null, Object.prototype].includes(Object.getPrototypeOf(value))) {
+        throw new DomainValidationError(label + ' must be an object');
+    }
+    return /** @type {Record<string, unknown>} */ (value);
+}
+
+/**
+ * @param {unknown} patches
+ * @param {typeof DEFAULT_TOKEN_CATALOG} catalog
+ * @param {string} label
+ * @returns {Record<string, Record<string, unknown>>}
+ */
+function validatePatches(patches, catalog, label) {
+    if (patches === undefined) return {};
+    const validators = {
+        colors: catalog.isColorKey,
+        tokenColors: catalog.isTokenRule,
+        semanticColors: catalog.isSemanticKey
+    };
+    const result = {};
+    for (const [name, section] of Object.entries(assertRecord(patches, label))) {
+        if (!Object.hasOwn(validators, name)) throw new InvalidTokenError(label + ': unknown section ' + name);
+        const values = assertRecord(section, label + '.' + name);
+        for (const key of Object.keys(values)) {
+            if (!validators[name](key)) throw new InvalidTokenError(label + ': unknown ' + name + ' key ' + key);
+        }
+        if (Object.keys(values).length) result[name] = values;
+    }
+    return result;
+}
+
+/**
+ * @param {unknown} raw
+ * @returns {import('../../ports/outbound/theme-importer-port.js').ThemeTokenPatches | undefined}
+ */
+export function normalizeRoleOverrides(raw) {
+    const sections = validatePatches(raw, DEFAULT_TOKEN_CATALOG, 'md3Theme.roleOverrides');
+    return Object.keys(sections).length ? sections : undefined;
+}
+
+/**
+ * @param {Record<string, unknown>} values
+ * @param {Record<string, number>} scheme
+ * @param {boolean} allowRoles
+ * @returns {Record<string, number>}
+ */
+function resolveSyntaxPatches(values = {}, scheme, allowRoles) {
+    return Object.fromEntries(Object.entries(values).map(([key, value]) => {
+        if (allowRoles && typeof value === 'string' && Object.hasOwn(scheme, value)) return [key, scheme[value]];
+        if (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)) return [key, argbFromHex(value)];
+        if (allowRoles && typeof value === 'string' && !value.startsWith('#')) {
+            throw new DomainValidationError('Unknown MD3 color role ' + value + ' for ' + key);
+        }
+        throw new InvalidTokenError('Expected an opaque #RRGGBB value for ' + key);
+    }));
+}
+
+/**
+ * @param {Record<string, unknown>} colors
+ * @param {Record<string, import('@md3-theme/domain').VscodeColorValue>} base
+ * @param {Record<string, number>} scheme
+ */
+function validateWorkbenchColors(colors, base, scheme) {
+    for (const [key, value] of Object.entries(colors)) {
+        const original = base[key];
+        if (typeof original === 'object' && 'palette' in original) {
+            const candidate = assertRecord(value, key);
+            if (candidate.palette !== original.palette || candidate.tier !== original.tier ||
+                candidate.alpha !== original.alpha || Object.keys(candidate).some((part) => !['palette', 'tier', 'alpha'].includes(part))) {
+                throw new InvalidTokenError('Fixed semantic mapping cannot be changed for ' + key);
+            }
+            continue;
+        }
+        if (typeof value === 'string' && typeof original === 'string' && Object.hasOwn(scheme, value)) continue;
+        if (typeof original === 'object' && 'alpha' in original) {
+            const candidate = assertRecord(value, key);
+            if (Object.keys(candidate).length === 2 && typeof candidate.role === 'string' &&
+                Object.hasOwn(scheme, candidate.role) && typeof candidate.alpha === 'string' &&
+                /^[0-9a-f]{2}$/i.test(candidate.alpha) &&
+                (parseInt(original.alpha, 16) === 255 || parseInt(candidate.alpha, 16) < 255)) continue;
+        }
+        throw new InvalidTokenError('Invalid role, shape or alpha for ' + key);
+    }
+}
+
+/**
  * Execute the full domain guard + document-build pipeline for one appearance.
  *
  * @param {{
@@ -133,6 +251,7 @@ function runContrastGuard(fn, allowContrastWarnings, warnings) {
  *   themeName: string,
  *   paletteBank: import('../../ports/outbound/palette-bank-port.js').PaletteBankData,
  *   tokenPatches?: import('../../ports/outbound/theme-importer-port.js').ThemeTokenPatches,
+ *   roleOverrides?: import('../../ports/outbound/theme-importer-port.js').ThemeTokenPatches,
  *   allowContrastWarnings?: boolean,
  *   catalog?: ReturnType<typeof import('@md3-theme/domain').createTokenCatalog>,
  *   label: string
@@ -146,6 +265,7 @@ export function buildAppearanceDocument({
     themeName,
     paletteBank,
     tokenPatches,
+    roleOverrides,
     allowContrastWarnings = false,
     catalog = DEFAULT_TOKEN_CATALOG,
     label
@@ -162,18 +282,13 @@ export function buildAppearanceDocument({
     assertValidPaletteBank(paletteBank);
     const warnings = [];
 
+    if (typeof allowContrastWarnings !== 'boolean') throw new DomainValidationError('allowContrastWarnings must be a boolean');
+    const patches = validatePatches(tokenPatches, catalog, 'tokenPatches');
+    const overrides = validatePatches(roleOverrides, catalog, 'roleOverrides');
     const baseMapping = resolveVscodeMapping(meta.schemeKey, contrastGroup, variant);
-    const mapping = tokenPatches?.colors && typeof tokenPatches.colors === 'object'
-        ? {
-            ...baseMapping,
-            colors: {
-                ...baseMapping.colors,
-                ...tokenPatches.colors
-            }
-        }
-        : baseMapping;
-
+    const mapping = { ...baseMapping, colors: { ...baseMapping.colors, ...patches.colors, ...overrides.colors } };
     assertMappingMatchesCatalog(mapping, catalog, label);
+    validateWorkbenchColors(mapping.colors, baseMapping.colors, schemeAppearance);
 
     runContrastGuard(
         () => guardContrast(schemeAppearance, mapping, label, profile.textFloor),
@@ -203,10 +318,33 @@ export function buildAppearanceDocument({
         throw new DomainValidationError(`syntax background roles missing from scheme for ${label}`);
     }
 
-    const syntax = resolveSyntaxPalettes(meta.schemeKey, contrastGroup, [editorBg, ...selectionBgs], paletteBank);
+    if (appearance === 'dark-oled' && formatHex(editorBg) !== '#000000') {
+        throw new DomainValidationError('Dark OLED requires a pitch-black editor background');
+    }
+
+    const baseSyntax = resolveSyntaxPalettes(
+        meta.schemeKey, contrastGroup, [editorBg, ...selectionBgs], paletteBank, catalog,
+        allowContrastWarnings ? (warning) => warnings.push(warning) : undefined
+    );
+    const tokenColors = {
+        ...baseSyntax.tokenColors,
+        ...resolveSyntaxPatches(patches.tokenColors, schemeAppearance, false),
+        ...resolveSyntaxPatches(overrides.tokenColors, schemeAppearance, true)
+    };
+    const semanticColors = {
+        ...Object.fromEntries(Object.entries(SYNTAX_SEMANTIC_SOURCE).map(([key, rule]) => [key, tokenColors[rule]])),
+        ...resolveSyntaxPatches(patches.semanticColors, schemeAppearance, false),
+        ...resolveSyntaxPatches(overrides.semanticColors, schemeAppearance, true)
+    };
+    // Check semantic foregrounds under the same conditions as their TextMate sources.
+    const effectiveColors = { ...tokenColors, ...semanticColors };
+    const effectiveRules = [
+        ...catalog.tokenRules,
+        ...catalog.semanticKeys.map((key) => ({ key, tier: SYNTAX_TIER_BY_RULE[SYNTAX_SEMANTIC_SOURCE[key]] }))
+    ];
 
     runContrastGuard(
-        () => guardSyntaxContrast(syntax.tokenColors, syntax.tokenTones, editorBg, selectionBgs, contrastGroup, label, catalog.tokenRules),
+        () => guardSyntaxContrast(effectiveColors, baseSyntax.tokenTones, editorBg, selectionBgs, contrastGroup, label, effectiveRules),
         allowContrastWarnings,
         warnings
     );
@@ -223,37 +361,18 @@ export function buildAppearanceDocument({
             semanticInts,
             editorBg,
             editorFgInt: schemeAppearance[editorFgRole],
-            syntax,
+            syntax: { tokenColors: effectiveColors },
             contrastGroup,
             label,
-            tokenRules: catalog.tokenRules
+            tokenRules: effectiveRules
         }),
         allowContrastWarnings,
         warnings
     );
 
-    const tokenColorsHex = Object.fromEntries(
-        Object.entries(syntax.tokenColors).map(([key, value]) => [key, formatHex(value)])
-    );
-    const semanticColorsHex = Object.fromEntries(
-        Object.entries(syntax.semanticColors).map(([key, value]) => [key, formatHex(value)])
-    );
-
-    for (const [semanticKey, ruleKey] of Object.entries(SYNTAX_SEMANTIC_SOURCE)) {
-        if (semanticColorsHex[semanticKey] !== tokenColorsHex[ruleKey]) {
-            throw new DomainValidationError(
-                `${label} semantic '${semanticKey}' diverged from token '${ruleKey}'`
-            );
-        }
-    }
-
     const syntaxHex = {
-        tokenColors: tokenPatches?.tokenColors && typeof tokenPatches.tokenColors === 'object'
-            ? { ...tokenColorsHex, ...tokenPatches.tokenColors }
-            : tokenColorsHex,
-        semanticColors: tokenPatches?.semanticColors && typeof tokenPatches.semanticColors === 'object'
-            ? { ...semanticColorsHex, ...tokenPatches.semanticColors }
-            : semanticColorsHex
+        tokenColors: Object.fromEntries(Object.entries(tokenColors).map(([key, value]) => [key, formatHex(value)])),
+        semanticColors: Object.fromEntries(Object.entries(semanticColors).map(([key, value]) => [key, formatHex(value)]))
     };
 
     const document = buildThemeDocument({

@@ -3,7 +3,7 @@ import { assertColorSchemeGeneratorPort } from '../../ports/outbound/color-schem
 import { assertPaletteBankPort } from '../../ports/outbound/palette-bank-port.js';
 import { assertThemeSinkPort } from '../../ports/outbound/theme-sink-port.js';
 import { createGenerateThemeUseCase } from '../generate-theme/generate-theme-usecase.js';
-import { assertContrastProfile, MATRIX_HUES, SUPPORTED_VARIANTS } from '../shared/theme-pipeline.js';
+import { assertContrastProfile, matrixHuesFor, SUPPORTED_VARIANTS } from '../shared/theme-pipeline.js';
 
 /**
  * Create the GenerateMatrix use case (9 variants x 12 hues, Monochrome hue 0 only = 97 combos x 3 appearances = 291 themes).
@@ -25,11 +25,16 @@ export function createGenerateMatrixUseCase({
     assertPaletteBankPort(paletteBank);
     assertThemeSinkPort(themeSink);
 
+    if (typeof themeSink.writeMatrix !== 'function') {
+        throw new DomainValidationError('ThemeSinkPort.writeMatrix is required for matrix generation');
+    }
+
     const generateTheme = createGenerateThemeUseCase({
         schemeGenerator,
         paletteBank,
         themeSink,
-        catalog
+        catalog,
+        persist: false
     });
 
     /**
@@ -60,13 +65,12 @@ export function createGenerateMatrixUseCase({
             throw new DomainValidationError(`unknown specVersion '${specVersion}' (expected 2025|2021)`);
         }
 
-        const manifestEntries = [];
+        const themes = [];
         const warnings = [];
         let totalCombos = 0;
 
         for (const variant of SUPPORTED_VARIANTS) {
-            const hues = variant === 'Monochrome' ? [0] : MATRIX_HUES;
-            for (const hctHue of hues) {
+            for (const hctHue of matrixHuesFor(variant)) {
                 totalCombos += 1;
                 const result = await generateTheme.execute({
                     variant,
@@ -78,20 +82,12 @@ export function createGenerateMatrixUseCase({
                     specVersion,
                     allowContrastWarnings
                 });
-                for (const theme of result.themes) {
-                    manifestEntries.push({
-                        label: theme.themeName,
-                        uiTheme: theme.uiTheme,
-                        path: `./themes/${theme.fileName}`
-                    });
-                }
+                themes.push(...result.themes);
                 warnings.push(...result.warnings);
             }
         }
 
-        if (typeof themeSink.writeManifest === 'function') {
-            await themeSink.writeManifest(manifestEntries, { contrast, specVersion });
-        }
+        const manifestEntries = await themeSink.writeMatrix(themes);
 
         return {
             totalCombos,

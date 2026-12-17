@@ -10,8 +10,8 @@ const IMPORTER_ID = 'matugen-json';
 const APPEARANCE_KEYS = new Set(['light', 'dark', 'amoled']);
 
 /**
- * Extract a hex color string from a Matugen color entry.
- * Supports raw `'#rrggbb'`, `{ hex: '#rrggbb' }`, or `{ color: '#rrggbb' }`.
+ * Extract a color string from a Matugen color entry.
+ * Supports raw `'#rrggbb'` / `'rgb(...)'` strings, or `{ hex | color | rgb | rgba }` objects.
  * @param {unknown} entry
  * @param {string} label
  * @returns {string}
@@ -22,8 +22,10 @@ function extractHexValue(entry, label) {
         const obj = /** @type {Record<string, unknown>} */ (entry);
         if (typeof obj.hex === 'string') return obj.hex;
         if (typeof obj.color === 'string') return obj.color;
+        if (typeof obj.rgb === 'string') return obj.rgb;
+        if (typeof obj.rgba === 'string') return obj.rgba;
     }
-    throw new DomainValidationError(`${label}: expected hex string or { hex | color } object`);
+    throw new DomainValidationError(`${label}: expected color string or { hex | color | rgb | rgba } object`);
 }
 
 /**
@@ -55,9 +57,9 @@ function isRoleKeyedColors(colors) {
         if (!val || typeof val !== 'object' || Array.isArray(val)) return false;
         const obj = /** @type {Record<string, unknown>} */ (val);
         return (
-            (obj.default && typeof obj.default === 'object') ||
-            (obj.light && typeof obj.light === 'object') ||
-            (obj.dark && typeof obj.dark === 'object')
+            Object.hasOwn(obj, 'default') ||
+            Object.hasOwn(obj, 'light') ||
+            Object.hasOwn(obj, 'dark')
         );
     });
 }
@@ -90,11 +92,11 @@ export function createMatugenJsonImporter() {
             }
 
             /** @type {Record<string, string>} */
-            const lightRaw = {};
+            const lightRaw = Object.create(null);
             /** @type {Record<string, string>} */
-            const darkRaw = {};
+            const darkRaw = Object.create(null);
             /** @type {Record<string, string>} */
-            const amoledRaw = {};
+            const amoledRaw = Object.create(null);
             let hasLight = false;
             let hasDark = false;
             let hasAmoled = false;
@@ -122,6 +124,9 @@ export function createMatugenJsonImporter() {
                 for (const [role, entry] of Object.entries(colors)) {
                     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
                         throw new DomainValidationError(`${IMPORTER_ID}.colors.${role}: expected role color object`);
+                    }
+                    if (!['light', 'dark', 'default', 'amoled'].some((key) => Object.hasOwn(entry, key))) {
+                        throw new DomainValidationError(IMPORTER_ID + ': no appearance color for role ' + role);
                     }
                     const roleObj = /** @type {Record<string, unknown>} */ (entry);
                     if (roleObj.light !== undefined) {
@@ -155,7 +160,7 @@ export function createMatugenJsonImporter() {
             }
 
             const appearances = {
-                light: normalizeAppearanceRoles(lightRaw, `${IMPORTER_ID}.light`),
+                light: normalizeAppearanceRoles(lightRaw, `${IMPORTER_ID}.light`, true),
                 dark: normalizeAppearanceRoles(darkRaw, `${IMPORTER_ID}.dark`),
                 ...(hasAmoled
                     ? { 'dark-oled': normalizeAppearanceRoles(amoledRaw, `${IMPORTER_ID}.dark-oled`) }
