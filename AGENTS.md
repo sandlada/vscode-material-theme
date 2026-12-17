@@ -18,8 +18,7 @@
 
 VSCode extension providing Material Design 3 (Material You) color themes.
 Ported from `@sandlada/opencode-material-theme` (static MD3 themes for the
-OpenCode TUI). Output is VSCode color-theme JSON, not CSS. No
-runtime/dynamic generation.
+OpenCode TUI). The extension ships static VSCode color-theme JSON and supports optional runtime customization commands.
 
 Current phase: hexagonal workspace architecture + VSCode runtime commands DONE (`packages/domain`, `packages/application`, `packages/adapter-outbound-*`, `packages/adapter-inbound-vscode`, `packages/host-vscode`).
 Semantic palette layer DONE (`packages/domain/src/primitives/semantic-policy.js` +
@@ -78,7 +77,7 @@ Keeps for VSCode:
   `fruit-salad`); HCT hue sources; contrast suffix semantics (`''` =
   default, `-high` = `contrastLevel: 1`, `-reduced` = `-1`); OLED
   semantics (only `dark-oled` ships: the dark OLED file is pitch-black
-  on the editor surface; there is NO `light-oled` — `mcu-helper`
+  on the editor surface; there is NO `light-oled` â€” `mcu-helper`
   resolves OLED only against the dark scheme, so light OLED would be
   hex-identical to plain light and is never emitted).
 - Hard lessons from `src/md3-mapping.js`: `*Container`/`on*Container`
@@ -173,7 +172,7 @@ OpenCode one-file-two-appearances rule cannot carry over:
   into an NTFS alternate-data-stream file that git cannot check out.
 - Matrix size at default contrast: 97 combos
   (9 variants x 12 hues, monochrome hue `0` only) x light/dark/dark-oled
-  = 291 files. Regenerate only via `scripts/generate-vscode-matrix.mjs`;
+  = 291 files. Regenerate via `pnpm themes:matrix`;
   do not hand-generate one-offs outside the single-run script.
 
 ## Architecture & Package Index (pnpm workspace)
@@ -199,7 +198,7 @@ Dev commands:
 
 ## Workflow (order matters; single-run + matrix DONE)
 
-1. `packages/domain/src/entities/token-catalog.js` — DONE (v1 source of truth): 183 workbench
+1. `packages/domain/src/entities/token-catalog.js` â€” DONE (v1 source of truth): 183 workbench
    color IDs (curated from `dark_modern.json`/`dark_vs.json`, incl. 6
    `menu.*` IDs so context menus use `surface` + `outlineVariant`
    border instead of the neutral fallback, 6
@@ -220,11 +219,11 @@ Dev commands:
    fall back to VSCode defaults at runtime. `src/tui-schema.js` was
    removed (OpenCode 50 `theme.*` keys live in git history); do not
    resurrect it.
-2. `packages/domain/src/entities/token-mapping.js` — DONE (v1 source of truth):
+2. `packages/domain/src/entities/token-mapping.js` â€” DONE (v1 source of truth):
    `resolveVscodeMapping(appearance, group, variant)` ->
    `{ colors, tokenRoles, semanticRoles }` (`BASE` + `WASH`/
    `LIGHT_STD`/`DARK_STD`/`REDUCED`/`HIGH`/`MONOCHROME`, mirroring the
-   removed `src/md3-mapping.js` structure — see git history). Reuses the neutral-wash + text-hue
+   removed `src/md3-mapping.js` structure â€” see git history). Reuses the neutral-wash + text-hue
    + container-roulette rules; roles restricted to the 55 roles shared
    by spec `2021`+`2025`; translucent `{ role, alpha }` only where the
    theme-color reference demands non-opaque, PLUS `scrollbarSlider.*`
@@ -232,16 +231,13 @@ Dev commands:
    VSCode fades the scrollbar in ABOVE the overview-ruler canvas, so an
    opaque slider hides git diff / problem marks (user-reported; generator
    caps alpha at `b3`). Git diff + problem semantics use the third value
-   shape `{ palette, tier, alpha? }` (fixed palettes, NEVER scheme roles —
+   shape `{ palette, tier, alpha? }` (fixed palettes, NEVER scheme roles â€”
    a hue-330 theme must not paint "added" pink; see
    `src/vscode-semantic-palettes.js`; ruler marks are palette @ `99`).
-   Top-level popups (quick input, menus, dropdown lists, notifications) use
-   the brightest surface role — `surfaceBright` in both appearances
-   (`VSCODE_COLOR_LIGHT_POPUP` / `..._DARK_POPUP`; light T98 = the app
-   surface tone, dark T24 above every container step), with popup-internal
-   selections stepping DOWN in dark (`surfaceContainerHigh`, because
-   `surfaceBright` outranks `surfaceContainerHighest`): see
-   `menu.selectionBackground` + `quickInputList.focusBackground`.
+   Menus, dropdown lists, and notifications use `surfaceBright` in light
+   and `surfaceContainer` in dark. Quick input uses `surface` in both
+   appearances. Menu selection and quick input focus use
+   `surfaceContainerHighest`.
    Panel views (Problems / Output / Debug Console / Terminal / Ports) share
    the editor `surface` so the editing area + panel read as one continuous
    sheet; `panel.border` = `outlineVariant` keeps the separator.
@@ -270,14 +266,14 @@ Dev commands:
    tweaks (`VSCODE_TOKEN_PROPERTY_TWEAKS`): no single role separates keys
    from strings + editor fg everywhere (`primary` is near-`onSurface` in
    Expressive dark, `secondary` collides with `tertiary` strings in
-   Expressive; pastel variants collide under every text role — measured
+   Expressive; pastel variants collide under every text role â€” measured
    RGB sweep, 582 cells x 0 contrast failures, residuals documented in
    mapping). Semantic roles track
    their TextMate counterparts by construction. Verified: exact schema
    coverage x 54 combos (2 appearances x 3 groups x 9 variants), all
    roles in both spec sets, contrast sanity (text 4.5 / muted 3.0) on
    probed hues.
-3. `scripts/generate-vscode-theme.mjs` — DONE (v1 single-run VSCode
+3. `scripts/generate-vscode-theme.mjs` â€” DONE (v1 single-run VSCode
    generator; Bun-only, same reason as above). Without `--oled` emits the
    plain light/dark pair
    (`md3-{variant}-{hue}-{light|dark}[-high|-reduced]-color-theme.json`,
@@ -293,15 +289,15 @@ Dev commands:
    real scheme backgrounds (`src/vscode-semantic-palettes.js`), and on
    opaque `scrollbarSlider.*` values (alpha <= `b3`, overview-ruler marks
    must show through). Usage:
-   `bun scripts/generate-vscode-theme.mjs --variant Expressive --hue 150
+   `pnpm themes:generate --variant Expressive --hue 150
    --out ./themes` (or `--source '#rrggbb'` instead of `--hue`;
    add `--oled` for the dark OLED file).
-4. `scripts/generate-vscode-matrix.mjs` — DONE (v1 VSCode matrix driver;
+4. `scripts/generate-vscode-matrix.mjs` â€” DONE (v1 VSCode matrix driver;
    `--out ./themes`, fail fast on guard). Sweeps 9 variants x 12 HCT
    hues (`0-330` step `30`, `monochrome` hue `0` only) = 97 combos x
    light/dark/dark-oled = 291 files at default contrast, then rewrites
    `package.json` `contributes.themes` to match. Usage:
-   `bun scripts/generate-vscode-matrix.mjs --out ./themes`
+   `pnpm themes:matrix`
    (`--contrast high|reduced` + `--spec 2021` supported for one-off
    sweeps; default-contrast matrix is the shipped set).
 
@@ -316,7 +312,7 @@ Dev commands:
   spec/platform consistent across all themes. Matrix hue sources are
   `Hct.from(hue, 75, 50)` (single runs may use any `--source` hex).
 - Name suffixes map to opts: `dark-oled` -> `oled: true` (dark file is
-  pitch-black; there is no light OLED — light OLED would be hex-identical
+  pitch-black; there is no light OLED â€” light OLED would be hex-identical
   to plain light and is never emitted);
   `-high` / `-reduced` -> `contrastLevel: 1` / `-1`; `''` ->
   `contrastLevel: 0`, no suffix.

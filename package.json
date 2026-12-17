@@ -14,16 +14,16 @@
   },
   "main": "./dist/extension.cjs",
   "scripts": {
-    "test": "vitest run",
+    "clean": "node -e \"import('node:fs/promises').then(fs => fs.rm('dist', { recursive: true, force: true }))\"",
+    "build": "node scripts/build.mjs",
     "build:extension": "node scripts/build.mjs --target=extension",
     "build:cli": "node scripts/build.mjs --target=cli",
-    "build": "node scripts/build.mjs",
-    "generate:vscode": "node scripts/build.mjs --target=cli && node dist/cli-single.mjs",
-    "matrix:vscode": "node scripts/build.mjs --target=cli && node dist/cli-matrix.mjs --out ./themes",
-    "probe:semantic": "bun scripts/probe-semantic-palettes.mjs",
-    "probe:syntax": "bun scripts/probe-syntax-palettes.mjs",
-    "probe": "bun scripts/probe-semantic-palettes.mjs && bun scripts/probe-syntax-palettes.mjs",
-    "package": "pnpm run build:extension && vsce package"
+    "test": "vitest run",
+    "probe": "node scripts/build.mjs --target=probe && node dist/probe-semantic.mjs && node dist/probe-syntax.mjs",
+    "themes:generate": "node scripts/build.mjs --target=cli && node dist/cli-single.mjs",
+    "themes:matrix": "node scripts/build.mjs --target=cli && node dist/cli-matrix.mjs --out ./themes",
+    "vscode:prepublish": "node scripts/build.mjs --target=extension",
+    "package": "vsce package --no-dependencies"
   },
   "packageManager": "pnpm@12.14.0",
   "keywords": [
@@ -1564,12 +1564,6 @@
     ]
   },
   "icon": "images/icon/extension-icon-128.png",
-  "files": [
-    "themes/",
-    "images/",
-    "README.md",
-    "LICENSE"
-  ],
   "publishConfig": {
     "access": "public"
   },

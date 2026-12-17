@@ -15,7 +15,7 @@
  * - Reports the overview-ruler mark residual through the translucent
  *   scrollbar slider (mark @ `99` under slider @ `66`/`99`/`b3`).
  *
- * Run with Node (`node scripts/probe-semantic-palettes.mjs`) or Bun.
+ * Run with pnpm probe.
  */
 import { createMcuPaletteBank, createMcuSchemeGenerator } from '@md3-theme/adapter-outbound-mcu';
 import {

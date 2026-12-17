@@ -19,7 +19,8 @@ AGENTS.md
 RULE.md
 monaco-workbench.css
 !themes/
-!dist/
+dist/**
+!dist/extension.cjs
 !images/
 !README.md
 !LICENSE

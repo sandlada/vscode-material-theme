@@ -33,7 +33,7 @@ absolute GitHub URLs so they render on the Marketplace.
 
 ## Features
 
-- 291 static themes, no runtime generation and no hand-picked hex.
+- 291 built-in static themes and optional custom theme generation.
 - 9 MD3 variants: `Monochrome`, `Neutral`, `TonalSpot`
   (`tonal-spot`), `Vibrant`, `Expressive`, `Fidelity`, `Content`,
   `Rainbow`, `FruitSalad` (`fruit-salad`).
@@ -65,7 +65,7 @@ dark scheme, so a light OLED file would be hex-identical to plain
 light and is never emitted. The dark OLED file is pitch-black on the
 editor surface (`background` + `surface` -> `#000000`, every other
 role unchanged). Picker names are `MD3:{Variant} {hue}
-{Light|Dark|Dark OLED}` (the `:` lives only in the display name —
+{Light|Dark|Dark OLED}` (the `:` lives only in the display name â€”
 file stems stay colon-free for Windows/git).
 
 Every file follows the
@@ -120,20 +120,21 @@ Or in VSCode: `Extensions: Install from VSIX...`.
 
 ### Run from source
 
-Prerequisites: [Node.js](https://nodejs.org/) + [pnpm](https://pnpm.io/) (and optionally [Bun](https://bun.sh/) for generator scripts). Running the pre-built `themes/*.json` files does not need `pnpm` — only development, testing, and regenerating themes do.
+Prerequisites: [Node.js](https://nodejs.org/) + [pnpm](https://pnpm.io/). Running the pre-built `themes/*.json` files does not need `pnpm` â€” only development, testing, and regenerating themes do.
 
 ```sh
 git clone https://github.com/sandlada/vscode-material-theme.git
 cd vscode-material-theme
 pnpm install
 pnpm test
+pnpm build:extension
 ```
 
 Useful `pnpm` dev commands:
 
-- `pnpm install` — install workspace dependencies and link `@md3-theme/*` packages
-- `pnpm test` (or `.\node_modules\.bin\vitest run`) — run all domain, application, contract, characterization, and architecture boundary tests
-- `.\node_modules\.bin\vitest run tests/architecture/layer-boundaries.test.js` — verify hexagonal layer boundaries
+- `pnpm install` â€” install workspace dependencies and link `@md3-theme/*` packages
+- `pnpm test` (or `.\node_modules\.bin\vitest run`) â€” run all domain, application, contract, characterization, and architecture boundary tests
+- `.\node_modules\.bin\vitest run tests/architecture/layer-boundaries.test.js` â€” verify hexagonal layer boundaries
 
 Then:
 
@@ -146,7 +147,7 @@ Then:
 
 Pick a theme with `Preferences: Color Theme` (`Ctrl+K Ctrl+T`).
 Only the themes registered under `contributes.themes` in
-`package.json` appear there — the full 291-file matrix
+`package.json` appear there â€” the full 291-file matrix
 (`Monochrome` hue `0` x light/dark/dark-oled plus 8 variants x 12
 hues x light/dark/dark-oled).
 Tune live with `workbench.colorCustomizations` +
@@ -157,24 +158,24 @@ Regenerate the full matrix into `./themes/` (rewrites
 `contributes.themes` to match):
 
 ```sh
-bun scripts/generate-vscode-matrix.mjs --out ./themes
+pnpm themes:matrix
 ```
 
 Generate a one-off light/dark pair or dark-OLED single into `./themes/`:
 
 ```sh
 # Fixed HCT hue source (file stem uses the hue number)
-bun scripts/generate-vscode-theme.mjs --variant Expressive --hue 150 --out ./themes
+pnpm themes:generate --variant Expressive --hue 150 --out ./themes
 
 # Arbitrary hex source (file stem uses the hex)
-bun scripts/generate-vscode-theme.mjs --variant Fidelity --source '#068f12' --out ./themes
+pnpm themes:generate --variant Fidelity --source '#068f12' --out ./themes
 
 # Non-default contrast and spec
-bun scripts/generate-vscode-theme.mjs --variant TonalSpot --hue 150 --out ./themes --contrast high
-bun scripts/generate-vscode-theme.mjs --variant Content --hue 90 --out ./themes --contrast reduced --spec 2021
+pnpm themes:generate --variant TonalSpot --hue 150 --out ./themes --contrast high
+pnpm themes:generate --variant Content --hue 90 --out ./themes --contrast reduced --spec 2021
 
 # OLED single instead of the plain pair (dark only; no light OLED)
-bun scripts/generate-vscode-theme.mjs --variant Expressive --hue 150 --out ./themes --oled
+pnpm themes:generate --variant Expressive --hue 150 --out ./themes --oled
 ```
 
 Flags: `--variant` (one of the 9 above, PascalCase, required),
@@ -197,8 +198,7 @@ Not yet available: `hc-black` / `hc-light` high-contrast entries.
   Recommended: latest VSCode (`1.139+` Modern UI) for full `modern*`
   token coverage; older versions load fine but ignore unknown `modern*`
   IDs and fall back to VSCode defaults there.
-- [Bun](https://bun.sh/) only for running the generator scripts;
-  the shipped `themes/*.json` files have no runtime dependencies.
+- Node.js and pnpm for development and theme generation.
 
 ## Extension Settings & Commands
 
@@ -206,9 +206,10 @@ Not yet available: `hc-black` / `hc-light` high-contrast entries.
 
 Open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) to run:
 
-- **MD3 Theme: Generate Custom Theme** (`md3Theme.generateTheme`) — Pick a source mode (`Hex Color` or `HCT Hue 0-360`), MD3 variant (9 variants), appearance (`light`, `dark`, `dark-oled`), and contrast level (`default`, `high`, `reduced`). Generates and applies the theme immediately via `workbench.colorCustomizations`, `editor.tokenColorCustomizations`, and `editor.semanticTokenColorCustomizations`.
-- **MD3 Theme: Import External Theme** (`md3Theme.importTheme`) — Import a `.json` or `.xml` theme file and apply it immediately. Supports **Matugen JSON** (`matugen image ... --json hex`, including `amoled` -> `dark-oled`), **Generic MD3 JSON** (`{ name?, appearances: { light?, dark?, 'dark-oled'? }, tokenPatches? }`), and **XML** (Android `colors.xml` or `<md3-theme>`). Contrast guard warnings can optionally be acknowledged before applying.
-- **MD3 Theme: Reset Custom Theme** (`md3Theme.resetCustomTheme`) — Cleanly removes only the customizations written by this extension without touching your own user settings.
+- **MD3 Theme: Generate Custom Theme** (`md3Theme.generateTheme`) â€” Pick a source mode (`Hex Color` or `HCT Hue 0-360`), MD3 variant (9 variants), and contrast level (`default`, `high`, `reduced`). Each run saves **Light**, **Dark**, and **Dark OLED** theme files. For a dark base theme, choose which dark appearance to apply. The `md3Theme.preferDarkOled` setting determines which choice appears first. Light base themes use **Light**. The extension applies the generated theme to the selected base theme via theme-specific entries in `workbench.colorCustomizations`, `editor.tokenColorCustomizations`, and `editor.semanticTokenColorCustomizations`. The theme picker can preview other themes while these customizations are active.
+- **MD3 Theme: Import External Theme** (`md3Theme.importTheme`) â€” Import a `.json` or `.xml` theme file and apply it immediately. Supports **Matugen JSON** (`matugen image ... --json hex`, including `amoled` -> `dark-oled`), **Generic MD3 JSON** (`{ name?, appearances: { light, dark, 'dark-oled'? }, tokenPatches? }`), and **XML** (Android `colors.xml` or `<md3-theme>`). Contrast guard warnings can be acknowledged for the current import. Imports require explicit roles, and Dark OLED requires a black editor background.
+- **MD3 Theme: Export Current Theme** (`md3Theme.exportTheme`) — Save the current custom theme to a VSCode color-theme JSON file.
+- **MD3 Theme: Reset Custom Theme** (`md3Theme.resetCustomTheme`) â€” Cleanly removes only the customizations written by this extension without touching your own user settings.
 
 ### Manual Customization
 
@@ -286,7 +287,7 @@ Customize appearance per theme via:
 ## Contributing
 
 - Source: <https://github.com/sandlada/vscode-material-theme>
-- Regenerate only via `scripts/generate-vscode-matrix.mjs`; do not
+- Regenerate via `pnpm themes:matrix`; do not
   hand-edit `themes/` or `contributes.themes`.
 - OpenCode-era peers (`src/tui-schema.js`, `src/md3-mapping.js`,
   `scripts/generate-md3-*.mjs`) were removed; the port history lives in

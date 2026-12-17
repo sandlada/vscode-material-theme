@@ -8,7 +8,7 @@
  * - Flags low RGB-distance pairs among text-tier chromatic rules (the
  *   `property vs string` class of collisions).
  *
- * Run with Node (`node scripts/probe-syntax-palettes.mjs`) or Bun.
+ * Run with pnpm probe.
  */
 import { createMcuPaletteBank, createMcuSchemeGenerator } from '@md3-theme/adapter-outbound-mcu';
 import {
