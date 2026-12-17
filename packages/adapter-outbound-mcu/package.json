@@ -1,0 +1,17 @@
+{
+  "name": "@md3-theme/adapter-outbound-mcu",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Material Color Utilities (MCU) outbound adapter for Material Design 3 VSCode color themes.",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "dependencies": {
+    "@material/material-color-utilities": "^0.4.0",
+    "@md3-theme/application": "workspace:*",
+    "@md3-theme/domain": "workspace:*",
+    "@sandlada/mcu-helper": "^0.1.0-20260830.a"
+  }
+}
