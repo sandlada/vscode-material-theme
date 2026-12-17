@@ -1,0 +1,12 @@
+{
+  "name": "@md3-theme/domain",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency domain layer for Material Design 3 VSCode color themes.",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "dependencies": {}
+}
