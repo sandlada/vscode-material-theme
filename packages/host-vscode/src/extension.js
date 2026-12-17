@@ -1,0 +1,54 @@
+import * as vscode from 'vscode';
+import {
+    createGenerateThemeUseCase,
+    createImportThemeUseCase,
+    createResetCustomThemeUseCase
+} from '@md3-theme/application';
+import {
+    createMcuPaletteBank,
+    createMcuSchemeGenerator
+} from '@md3-theme/adapter-outbound-mcu';
+import { createDefaultImporters } from '@md3-theme/adapter-outbound-importers';
+import { createVscodeThemeSink } from '@md3-theme/adapter-outbound-vscode';
+import { registerVscodeCommands } from '@md3-theme/adapter-inbound-vscode';
+
+/**
+ * Activate the VSCode extension by wiring adapters, use cases, and commands.
+ * @param {import('vscode').ExtensionContext} context
+ */
+export function activate(context) {
+    const schemeGenerator = createMcuSchemeGenerator();
+    const paletteBank = createMcuPaletteBank();
+    const importers = createDefaultImporters();
+    const themeSink = createVscodeThemeSink({ vscodeApi: vscode, context });
+
+    const generateTheme = createGenerateThemeUseCase({
+        schemeGenerator,
+        paletteBank,
+        themeSink
+    });
+    const importTheme = createImportThemeUseCase({
+        importers,
+        paletteBank,
+        themeSink
+    });
+    const resetCustomTheme = createResetCustomThemeUseCase({
+        themeSink
+    });
+
+    const disposables = registerVscodeCommands({
+        vscodeApi: vscode,
+        useCases: {
+            generateTheme,
+            importTheme,
+            resetCustomTheme
+        }
+    });
+
+    context.subscriptions.push(...disposables);
+}
+
+/**
+ * Deactivate the VSCode extension.
+ */
+export function deactivate() {}

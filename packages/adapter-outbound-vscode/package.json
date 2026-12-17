@@ -1,0 +1,15 @@
+{
+  "name": "@md3-theme/adapter-outbound-vscode",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "VSCode outbound adapter (ThemeSinkPort) for Material Design 3 themes.",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "dependencies": {
+    "@md3-theme/application": "workspace:*",
+    "@md3-theme/domain": "workspace:*"
+  }
+}

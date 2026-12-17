@@ -1,0 +1,19 @@
+{
+  "name": "@md3-theme/host-vscode",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "VSCode extension composition root for Material Design 3 themes.",
+  "license": "MIT",
+  "main": "./src/extension.js",
+  "exports": {
+    ".": "./src/extension.js"
+  },
+  "dependencies": {
+    "@md3-theme/application": "workspace:*",
+    "@md3-theme/adapter-outbound-mcu": "workspace:*",
+    "@md3-theme/adapter-outbound-importers": "workspace:*",
+    "@md3-theme/adapter-outbound-vscode": "workspace:*",
+    "@md3-theme/adapter-inbound-vscode": "workspace:*"
+  }
+}
