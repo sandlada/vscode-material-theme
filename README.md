@@ -207,7 +207,7 @@ Not yet available: `hc-black` / `hc-light` high-contrast entries.
 Open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) to run:
 
 - **MD3 Theme: Generate Custom Theme** (`md3Theme.generateTheme`) â€” Pick a source mode (`Hex Color` or `HCT Hue 0-360`), MD3 variant (9 variants), and contrast level (`default`, `high`, `reduced`). Each run saves **Light**, **Dark**, and **Dark OLED** theme files. For a dark base theme, choose which dark appearance to apply. The `md3Theme.preferDarkOled` setting determines which choice appears first. Light base themes use **Light**. At the final prompt, enter a name to identify all three theme files. The extension applies the generated theme to the selected base theme via theme-specific entries in `workbench.colorCustomizations`, `editor.tokenColorCustomizations`, and `editor.semanticTokenColorCustomizations`. The theme picker can preview other themes while these customizations are active.
-- **MD3 Theme: Import External Theme** (`md3Theme.importTheme`) â€” Import a `.json` or `.xml` theme file and apply it immediately. Supports **Matugen JSON** (`matugen image ... --json hex`, including `amoled` -> `dark-oled`), **Generic MD3 JSON** (`{ name?, appearances: { light, dark, 'dark-oled'? }, tokenPatches? }`), and **XML** (Android `colors.xml` or `<md3-theme>`). Contrast guard warnings can be acknowledged for the current import. Imports require explicit roles, and Dark OLED requires a black editor background.
+- **MD3 Theme: Import External Theme** (`md3Theme.importTheme`) â€” Import a `.json` or `.xml` theme file and apply it immediately. Supports **Matugen JSON** (wrapped and legacy exports in `hex`, `strip`, `rgb`, `rgba`, `hsl`, or `hsla`, including `amoled` -> `dark-oled`), **Generic MD3 JSON** (`{ name?, appearances: { light, dark, 'dark-oled'? }, tokenPatches? }`), and **XML** (Android `colors.xml` or `<md3-theme>`). Contrast guard warnings can be acknowledged for the current import. Imports require explicit roles, and Dark OLED requires a black editor background.
 - **MD3 Theme: Export Current Theme** (`md3Theme.exportTheme`) — Save the current custom theme to a VSCode color-theme JSON file.
 - **MD3 Theme: Reset Custom Theme** (`md3Theme.resetCustomTheme`) â€” Cleanly removes only the customizations written by this extension without touching your own user settings.
 
@@ -230,6 +230,20 @@ Customize appearance per theme via:
   <https://github.com/sandlada/vscode-material-theme/issues>.
 
 ## Release Notes
+
+### 0.1.0
+
+- Generate a named custom theme and save its Light, Dark, and Dark OLED
+  files in one step. The success notification shows where they were saved.
+- Import Matugen JSON, generic MD3 JSON, and XML themes. Export or reset
+  the active custom theme from the Command Palette. Matugen imports support
+  both current and legacy JSON exports across all six CLI color formats.
+- Preview other themes in the native theme picker while a custom theme
+  is active. Switching between configured preferred Light and Dark
+  themes preserves the generated session.
+- Correct editor gutter and breadcrumb colors, restore visible editor
+  borders in high contrast, and clean up matching legacy global overrides.
+- Ship 291 static themes with 190 workbench colors each.
 
 ### 0.0.5
 

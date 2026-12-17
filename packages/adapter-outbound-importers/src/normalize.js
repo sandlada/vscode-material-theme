@@ -18,6 +18,11 @@ const knownRoles = new Set([
     })
 ]);
 
+/** @param {string} role A canonical camelCase MD3 role. @returns {boolean} */
+export function isKnownAppearanceRole(role) {
+    return knownRoles.has(role);
+}
+
 const requiredRoles = new Set([...workbenchRoles].filter((role) => role !== 'surfaceBright'));
 
 /**
@@ -137,7 +142,7 @@ export function normalizeAppearanceRoles(rawRoles, contextLabel, light = false) 
         if (typeof rawValue !== 'string') {
             throw new DomainValidationError(`${contextLabel}.${role}: expected color string, got ${typeof rawValue}`);
         }
-        if (!knownRoles.has(role)) throw new InvalidTokenError(contextLabel + ': unknown MD3 role ' + role);
+        if (!isKnownAppearanceRole(role)) throw new InvalidTokenError(contextLabel + ': unknown MD3 role ' + role);
         if (Object.hasOwn(resolved, role)) throw new InvalidTokenError(contextLabel + ': duplicate MD3 role ' + role);
         const argb = parseColorToArgb(rawValue);
         if (argb >>> 24 !== 255) throw new InvalidTokenError(contextLabel + '.' + role + ' requires an opaque color');

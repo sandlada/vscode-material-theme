@@ -186,6 +186,74 @@ describe('ThemeImporterPort adapters', () => {
             expect(result.appearances.dark.onPrimary).toBe(argbFromHex('#062e6f'));
         });
 
+        it('imports role-keyed Matugen RGB output with source_color metadata', async () => {
+            const colors = Object.fromEntries(Object.entries(LIGHT_CORE_SNAKE).map(([key, value]) => [
+                key, { light: { hex: value }, dark: { hex: DARK_CORE_SNAKE[key] }, default: { hex: value } }
+            ]));
+            const seed = { color: 'rgb(255, 191, 155)' };
+            colors.source_color = { light: seed, dark: seed, default: seed };
+            const themeSink = createFakeThemeSinkPort();
+            const useCase = createImportThemeUseCase({
+                importers: createDefaultImporters(), paletteBank: createFakePaletteBankPort(), themeSink
+            });
+            const input = { colors, palettes: {}, base16: {}, is_dark_mode: false };
+            expect(importer.importTheme(input).appearances.light).not.toHaveProperty('sourceColor');
+            const result = await useCase.execute({ rawContent: JSON.stringify(input) });
+            expect(result.sourceMeta.sourceColors).toEqual({ light: '#ffbf9b', dark: '#ffbf9b' });
+            expect(themeSink.written.map(({ appearance }) => appearance)).toEqual(['light', 'dark']);
+            expect(result.warnings).toEqual([]);
+        });
+
+        it.each([
+            ['hex', '#ff0000'],
+            ['strip', 'ff0000'],
+            ['rgb', 'rgb(255, 0, 0)'],
+            ['rgba', 'rgba(255, 0, 0, 1)'],
+            ['hsl', 'hsl(0, 100%, 50%)'],
+            ['hsla', 'hsla(360, 100%, 50%, 1)']
+        ])('decodes %s in wrapped and legacy Matugen output', (_format, value) => {
+            for (const legacy of [false, true]) {
+                const wrap = (color) => legacy ? color : { color };
+                const colors = Object.fromEntries(Object.keys(LIGHT_CORE_SNAKE).map((role) => [
+                    role, { light: wrap(LIGHT_CORE_SNAKE[role]), dark: wrap(DARK_CORE_SNAKE[role]), default: wrap('#000000') }
+                ]));
+                colors.source_color = { light: wrap(value), dark: wrap(value) };
+                expect(importer.importTheme({ colors }).sourceMeta.sourceColors).toEqual({ light: '#ff0000', dark: '#ff0000' });
+            }
+        });
+
+        it('preserves complete Matugen custom color groups separately from standard roles', () => {
+            const custom = {
+                brand_accent: '#ff0000', brand_accent_source: 'ff0000', brand_accent_value: '#ff0000',
+                on_brand_accent: '#ffffff', brand_accent_container: '#ffaaaa', on_brand_accent_container: '#220000'
+            };
+            const result = importer.importTheme({
+                colors: { light: { ...LIGHT_CORE_SNAKE, ...custom }, dark: { ...DARK_CORE_SNAKE, ...custom } }
+            });
+            expect(result.appearances.light).not.toHaveProperty('brandAccent');
+            expect(result.sourceMeta.customColors).toEqual({
+                light: { ...custom, brand_accent_source: '#ff0000' },
+                dark: { ...custom, brand_accent_source: '#ff0000' }
+            });
+        });
+
+        it.each(['hsl(30, 101%, 40%)', 'hsla(30, 50%, 40%)', 'hsla(30, 50%, 40%, .5)'])(
+            'rejects malformed or nonopaque color %s', (source_color) => {
+                expect(() => importer.importTheme({
+                    colors: { light: { ...LIGHT_CORE_SNAKE, source_color }, dark: DARK_CORE_SNAKE }
+                })).toThrow(InvalidTokenError);
+            }
+        );
+
+        it('validates seed metadata and still rejects unknown scheme roles', () => {
+            const light = { ...LIGHT_CORE_SNAKE, source_color: 'rgba(255, 191, 155, 0.5)' };
+            expect(() => importer.importTheme({ colors: { light, dark: DARK_CORE_SNAKE } }))
+                .toThrow(/source_color requires an opaque color/);
+            expect(() => importer.importTheme({
+                colors: { light: { ...LIGHT_CORE_SNAKE, some_role: '#ffffff' }, dark: DARK_CORE_SNAKE }
+            })).toThrow(/unknown MD3 role someRole/);
+        });
+
         it('rejects generic JSON and malformed or incomplete matugen payloads', () => {
             expect(importer.supports({ appearances: { light: LIGHT_CORE_CAMEL, dark: DARK_CORE_CAMEL } })).toBe(false);
             expect(() => importer.importTheme('{bad json')).toThrow(DomainValidationError);

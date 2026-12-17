@@ -1,8 +1,11 @@
-import { DomainValidationError } from '@md3-theme/domain';
+import { DomainValidationError, InvalidTokenError } from '@md3-theme/domain';
+import { decodeMatugenColor } from './matugen-color.js';
 import {
+    isKnownAppearanceRole,
     normalizeAppearanceRoles,
     parseJsonObject,
     resolveThemeName,
+    toCamelRole,
     tryParseJsonObject
 } from './normalize.js';
 
@@ -11,21 +14,20 @@ const APPEARANCE_KEYS = new Set(['light', 'dark', 'amoled']);
 
 /**
  * Extract a color string from a Matugen color entry.
- * Supports raw `'#rrggbb'` / `'rgb(...)'` strings, or `{ hex | color | rgb | rgba }` objects.
+ * Accept a legacy string or a wrapped Matugen color value.
  * @param {unknown} entry
  * @param {string} label
  * @returns {string}
  */
-function extractHexValue(entry, label) {
+function readColorValue(entry, label) {
     if (typeof entry === 'string') return entry;
     if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
         const obj = /** @type {Record<string, unknown>} */ (entry);
-        if (typeof obj.hex === 'string') return obj.hex;
-        if (typeof obj.color === 'string') return obj.color;
-        if (typeof obj.rgb === 'string') return obj.rgb;
-        if (typeof obj.rgba === 'string') return obj.rgba;
+        for (const field of ['color', 'hex', 'hex_stripped', 'rgb', 'rgba', 'hsl', 'hsla']) {
+            if (typeof obj[field] === 'string') return obj[field];
+        }
     }
-    throw new DomainValidationError(`${label}: expected color string or { hex | color | rgb | rgba } object`);
+    throw new DomainValidationError(`${label}: expected a Matugen color string or color object`);
 }
 
 /**
@@ -65,7 +67,53 @@ function isRoleKeyedColors(colors) {
 }
 
 /**
- * Create a ThemeImporterPort for `matugen image ... --json hex` output.
+ * Matugen custom colors have six related entries. Identify complete sets so
+ * extensions remain metadata and misspelled MD3 roles still fail validation.
+ * @param {Record<string, string>} raw
+ * @returns {Set<string>}
+ */
+function findCustomColorKeys(raw) {
+    const custom = new Set();
+    for (const key of Object.keys(raw)) {
+        if (!key.endsWith('_source')) continue;
+        const name = key.slice(0, -'_source'.length);
+        const group = [key, name + '_value', name, 'on_' + name, name + '_container', 'on_' + name + '_container'];
+        if (!group.every((entry) => Object.hasOwn(raw, entry))) continue;
+        if (group.some((entry) => isKnownAppearanceRole(toCamelRole(entry)))) {
+            throw new InvalidTokenError(`Matugen custom color '${name}' overlaps a standard MD3 role`);
+        }
+        for (const entry of group) custom.add(entry);
+    }
+    return custom;
+}
+
+/**
+ * @param {Record<string, string>} raw
+ * @param {'light' | 'dark' | 'dark-oled'} appearance
+ * @returns {{ roles: Record<string, number>, sourceColor?: string, customColors: Record<string, string> }}
+ */
+function normalizeMatugenAppearance(raw, appearance) {
+    const label = `${IMPORTER_ID}.${appearance}`;
+    const roles = Object.create(null);
+    const customKeys = findCustomColorKeys(raw);
+    const customColors = Object.create(null);
+    let sourceColor;
+    for (const [key, value] of Object.entries(raw)) {
+        const color = decodeMatugenColor(value, `${label}.${key}`);
+        if (toCamelRole(key) === 'sourceColor') {
+            if (sourceColor !== undefined) throw new InvalidTokenError(`${label}: duplicate source color`);
+            sourceColor = color;
+        } else if (customKeys.has(key)) {
+            customColors[key] = color;
+        } else {
+            roles[key] = color;
+        }
+    }
+    return { roles: normalizeAppearanceRoles(roles, label, appearance === 'light'), sourceColor, customColors };
+}
+
+/**
+ * Create a ThemeImporterPort for Matugen scheme JSON exports.
  * @returns {import('@md3-theme/application').ThemeImporterPort}
  */
 export function createMatugenJsonImporter() {
@@ -105,19 +153,19 @@ export function createMatugenJsonImporter() {
                 if (colors.light && typeof colors.light === 'object') {
                     hasLight = true;
                     for (const [role, val] of Object.entries(colors.light)) {
-                        lightRaw[role] = extractHexValue(val, `${IMPORTER_ID}.colors.light.${role}`);
+                        lightRaw[role] = readColorValue(val, `${IMPORTER_ID}.colors.light.${role}`);
                     }
                 }
                 if (colors.dark && typeof colors.dark === 'object') {
                     hasDark = true;
                     for (const [role, val] of Object.entries(colors.dark)) {
-                        darkRaw[role] = extractHexValue(val, `${IMPORTER_ID}.colors.dark.${role}`);
+                        darkRaw[role] = readColorValue(val, `${IMPORTER_ID}.colors.dark.${role}`);
                     }
                 }
                 if (colors.amoled && typeof colors.amoled === 'object') {
                     hasAmoled = true;
                     for (const [role, val] of Object.entries(colors.amoled)) {
-                        amoledRaw[role] = extractHexValue(val, `${IMPORTER_ID}.colors.amoled.${role}`);
+                        amoledRaw[role] = readColorValue(val, `${IMPORTER_ID}.colors.amoled.${role}`);
                     }
                 }
             } else {
@@ -131,18 +179,18 @@ export function createMatugenJsonImporter() {
                     const roleObj = /** @type {Record<string, unknown>} */ (entry);
                     if (roleObj.light !== undefined) {
                         hasLight = true;
-                        lightRaw[role] = extractHexValue(roleObj.light, `${IMPORTER_ID}.colors.${role}.light`);
+                        lightRaw[role] = readColorValue(roleObj.light, `${IMPORTER_ID}.colors.${role}.light`);
                     }
                     if (roleObj.dark !== undefined) {
                         hasDark = true;
-                        darkRaw[role] = extractHexValue(roleObj.dark, `${IMPORTER_ID}.colors.${role}.dark`);
+                        darkRaw[role] = readColorValue(roleObj.dark, `${IMPORTER_ID}.colors.${role}.dark`);
                     }
                     if (roleObj.amoled !== undefined) {
                         hasAmoled = true;
-                        amoledRaw[role] = extractHexValue(roleObj.amoled, `${IMPORTER_ID}.colors.${role}.amoled`);
+                        amoledRaw[role] = readColorValue(roleObj.amoled, `${IMPORTER_ID}.colors.${role}.amoled`);
                     }
                     if (roleObj.default !== undefined) {
-                        const defaultHex = extractHexValue(roleObj.default, `${IMPORTER_ID}.colors.${role}.default`);
+                        const defaultHex = readColorValue(roleObj.default, `${IMPORTER_ID}.colors.${role}.default`);
                         if (roleObj.light === undefined) {
                             hasLight = true;
                             lightRaw[role] = defaultHex;
@@ -159,14 +207,21 @@ export function createMatugenJsonImporter() {
                 throw new DomainValidationError(`${IMPORTER_ID}: both light and dark appearances are required`);
             }
 
-            const appearances = {
-                light: normalizeAppearanceRoles(lightRaw, `${IMPORTER_ID}.light`, true),
-                dark: normalizeAppearanceRoles(darkRaw, `${IMPORTER_ID}.dark`),
-                ...(hasAmoled
-                    ? { 'dark-oled': normalizeAppearanceRoles(amoledRaw, `${IMPORTER_ID}.dark-oled`) }
-                    : {})
+            const light = normalizeMatugenAppearance(lightRaw, 'light');
+            const dark = normalizeMatugenAppearance(darkRaw, 'dark');
+            const oled = hasAmoled ? normalizeMatugenAppearance(amoledRaw, 'dark-oled') : undefined;
+            const appearances = { light: light.roles, dark: dark.roles, ...(oled ? { 'dark-oled': oled.roles } : {}) };
+            const sourceColors = {
+                ...(light.sourceColor ? { light: light.sourceColor } : {}),
+                ...(dark.sourceColor ? { dark: dark.sourceColor } : {}),
+                ...(oled?.sourceColor ? { 'dark-oled': oled.sourceColor } : {})
             };
 
+            const customColors = Object.fromEntries(
+                [['light', light], ['dark', dark], ['dark-oled', oled]]
+                    .filter(([, entry]) => entry && Object.keys(entry.customColors).length)
+                    .map(([appearance, entry]) => [appearance, entry.customColors])
+            );
             const name = resolveThemeName(options, parsed.name ?? parsed.themeName, 'Matugen Theme', IMPORTER_ID);
 
             return {
@@ -174,6 +229,8 @@ export function createMatugenJsonImporter() {
                 appearances,
                 sourceMeta: {
                     format: IMPORTER_ID,
+                    ...(Object.keys(sourceColors).length ? { sourceColors } : {}),
+                    ...(Object.keys(customColors).length ? { customColors } : {}),
                     ...(typeof parsed.image === 'string' ? { image: parsed.image } : {}),
                     ...(typeof parsed.mode === 'string' ? { mode: parsed.mode } : {})
                 }
