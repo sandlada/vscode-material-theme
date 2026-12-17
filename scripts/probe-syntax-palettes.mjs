@@ -8,50 +8,48 @@
  * - Flags low RGB-distance pairs among text-tier chromatic rules (the
  *   `property vs string` class of collisions).
  *
- * Must run with Bun (`bun scripts/probe-syntax-palettes.mjs`).
+ * Run with Node (`node scripts/probe-syntax-palettes.mjs`) or Bun.
  */
-import { Hct } from '@material/material-color-utilities';
-import { calculateContrastRatio, createTheme, formatHex, MaterialContrastLevel, MaterialVariant } from '@sandlada/mcu-helper';
-import { buildPaletteBank, resolveSyntaxPalettes, SYNTAX_HUES, SYNTAX_TONES } from '../src/vscode-syntax-palettes.js';
+import { createMcuPaletteBank, createMcuSchemeGenerator } from '@md3-theme/adapter-outbound-mcu';
+import {
+    calculateContrastRatio,
+    formatHex,
+    resolveSyntaxPalettes,
+    rgbDistance,
+    SYNTAX_HUES,
+    SYNTAX_TONES
+} from '@md3-theme/domain';
 
-const VARIANTS = Object.freeze({
-    Monochrome: MaterialVariant.Monochrome,
-    Neutral: MaterialVariant.Neutral,
-    TonalSpot: MaterialVariant.TonalSpot,
-    Vibrant: MaterialVariant.Vibrant,
-    Expressive: MaterialVariant.Expressive,
-    Fidelity: MaterialVariant.Fidelity,
-    Content: MaterialVariant.Content,
-    Rainbow: MaterialVariant.Rainbow,
-    FruitSalad: MaterialVariant.FruitSalad
-});
+const VARIANTS = Object.freeze([
+    'Monochrome',
+    'Neutral',
+    'TonalSpot',
+    'Vibrant',
+    'Expressive',
+    'Fidelity',
+    'Content',
+    'Rainbow',
+    'FruitSalad'
+]);
 
 const CONTRASTS = Object.freeze({
-    default: MaterialContrastLevel.Default,
-    reduced: MaterialContrastLevel.Reduced,
-    high: MaterialContrastLevel.High
+    default: 0,
+    reduced: -1,
+    high: 1
 });
 
-function argbToRgb(argb) {
-    return [(argb >> 16) & 255, (argb >> 8) & 255, argb & 255];
-}
-
-function rgbDistance(a, b) {
-    const dr = ((a >> 16) & 255) - ((b >> 16) & 255);
-    const dg = ((a >> 8) & 255) - ((b >> 8) & 255);
-    const db = (a & 255) - (b & 255);
-    return Math.sqrt(dr * dr + dg * dg + db * db);
-}
-
 function backgroundsFor(scheme, appearance) {
-    // Mirrors src/vscode-mapping.js: editor.background=surface,
+    // Mirrors mapping: editor.background=surface,
     // selection=surfaceContainerHighest, inactive=surfaceContainerHigh.
     const map = scheme[appearance];
     return [map.surface, map.surfaceContainerHighest, map.surfaceContainerHigh];
 }
 
 function main() {
-    const { bank, neutralBank } = buildPaletteBank();
+    const paletteBank = createMcuPaletteBank().getBank();
+    const { bank, neutralBank } = paletteBank;
+    const schemeGenerator = createMcuSchemeGenerator();
+
     console.log('== bank hex (hue x tone) ==');
     for (const hue of SYNTAX_HUES) {
         const row = SYNTAX_TONES.map((t) => formatHex(bank[hue][t])).join(' ');
@@ -59,7 +57,7 @@ function main() {
     }
     console.log(`neutral: ${SYNTAX_TONES.map((t) => formatHex(neutralBank[t])).join(' ')}`);
 
-    const hueSource = formatHex(Hct.from(150, 75, 50).toInt());
+    const hueSource = schemeGenerator.hexFromHct({ hue: 150, chroma: 75, tone: 50 });
     const watchPairs = [
         ['property', 'string'],
         ['function', 'string'],
@@ -70,15 +68,21 @@ function main() {
         ['number', 'constant']
     ];
     let failures = 0;
-    for (const [variantName, variant] of Object.entries(VARIANTS)) {
+    for (const variantName of VARIANTS) {
         for (const [contrastName, level] of Object.entries(CONTRASTS)) {
-            const scheme = createTheme({ variant, contrastLevel: level, specVersion: '2025', platform: 'phone', oled: false })(hueSource);
+            const scheme = schemeGenerator.generate({
+                sourceHex: hueSource,
+                variant: variantName,
+                contrastLevel: level,
+                specVersion: '2025',
+                oled: false
+            });
             for (const appearance of ['light', 'dark']) {
                 const bgs = backgroundsFor(scheme, appearance);
                 let resolved;
                 try {
                     const group = contrastName === 'default' ? 'default' : contrastName;
-                    resolved = resolveSyntaxPalettes(appearance, group, bgs);
+                    resolved = resolveSyntaxPalettes(appearance, group, bgs, paletteBank);
                 } catch (error) {
                     failures += 1;
                     console.log(`FAIL ${variantName}/${appearance}/${contrastName}: ${error.message}`);

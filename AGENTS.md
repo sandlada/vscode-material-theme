@@ -1,5 +1,19 @@
 # AGENTS.md
 
+## Macro Engineering Principles
+
+- **Pure JavaScript (ESM) + JSDoc**: No TypeScript compilation step; use strict JSDoc `@typedef` / `@param` / `@returns` annotations for IDE and contract clarity.
+- **Hexagonal Architecture (Ports & Adapters)**:
+  - `packages/domain` (`@md3-theme/domain`): zero workspace or external dependencies, zero I/O (`node:fs`, `process.env`, `vscode`, MCU SDK). Pure math, token catalog, mapping, policies, guards, and theme document builder.
+  - `packages/application` (`@md3-theme/application`): depends ONLY on `@md3-theme/domain`. Defines outbound ports (`ColorSchemeGeneratorPort`, `PaletteBankPort`, `ThemeImporterPort`, `ThemeSinkPort`) and orchestrates use cases.
+  - `packages/adapter-inbound-*`: depends ONLY on `@md3-theme/application` (e.g. `adapter-inbound-vscode` Command Palette handlers).
+  - `packages/adapter-outbound-*`: depends ONLY on `@md3-theme/application` and `@md3-theme/domain` (e.g. `adapter-outbound-mcu`, `adapter-outbound-fs`, `adapter-outbound-importers`, `adapter-outbound-vscode`). No cross-adapter dependencies.
+  - `packages/host-*`: composition root (`host-vscode`) wiring adapters and use cases with zero business logic; never depended on by any other package.
+  - Enforced automatically by `tests/architecture/layer-boundaries.test.js`.
+- **Fail-Fast & Zero Fallbacks**: Abort immediately with explicit domain errors (`DomainValidationError`, `SchemaDriftError`, `ContrastViolationError`, `InvalidTokenError`) on schema drift, unknown roles, contrast violations, or malformed inputs. Never ship an unreadable theme or silently fall back.
+- **Testing (Vitest `node`)**: All unit, contract, characterization, and architecture boundary tests live under `tests/` and run in Vitest's `node` environment (`pnpm test` / `.\node_modules\.bin\vitest run`).
+- **Workspace & Commits**: Use `pnpm` workspaces (`pnpm-workspace.yaml`), MIT License (`Kai-Orion & Sandlada`), and Conventional Commits (`feat(...)`, `fix(...)`, `refactor(...)`, `docs(...)`, `test(...)`, `chore(...)`).
+
 ## Project
 
 VSCode extension providing Material Design 3 (Material You) color themes.
@@ -7,11 +21,9 @@ Ported from `@sandlada/opencode-material-theme` (static MD3 themes for the
 OpenCode TUI). Output is VSCode color-theme JSON, not CSS. No
 runtime/dynamic generation.
 
-Current phase: schema + mapping + single-run + matrix DONE
-(`src/vscode-schema.js`, `src/vscode-mapping.js`,
-`scripts/generate-vscode-theme.mjs`, `scripts/generate-vscode-matrix.mjs`).
-Semantic palette layer DONE (`src/vscode-palette-bank.js` shared bank +
-`src/vscode-semantic-palettes.js`: git diff + problems are fixed palettes,
+Current phase: hexagonal workspace architecture + VSCode runtime commands DONE (`packages/domain`, `packages/application`, `packages/adapter-outbound-*`, `packages/adapter-inbound-vscode`, `packages/host-vscode`).
+Semantic palette layer DONE (`packages/domain/src/primitives/semantic-policy.js` +
+`packages/adapter-outbound-mcu/src/mcu-palette-bank.js`: git diff + problems are fixed palettes,
 not scheme roles) and `scrollbarSlider.*` translucency fix DONE
 (overview-ruler marks must show through the fading scrollbar).
 Modern connected pane tabs DONE (`modernTab` neutral pair +
@@ -21,7 +33,7 @@ fills with `panel.background`, so its label must read `onSurface`).
 (97 combos x light/dark/dark-oled). The OpenCode-era peers
 (`src/tui-schema.js`, `src/md3-mapping.js`,
 `scripts/generate-md3-*.mjs`) were removed; port history lives in git,
-and the surviving design notes are in `src/vscode-mapping.js`.
+and the surviving design notes live in `packages/domain/src/entities/token-mapping.js`.
 
 References (do not re-derive the VSCode contract from memory):
 
@@ -164,9 +176,30 @@ OpenCode one-file-two-appearances rule cannot carry over:
   = 291 files. Regenerate only via `scripts/generate-vscode-matrix.mjs`;
   do not hand-generate one-offs outside the single-run script.
 
+## Architecture & Package Index (pnpm workspace)
+
+| Package / Path | Layer | Responsibility |
+|---|---|---|
+| `packages/domain` (`@md3-theme/domain`) | Domain | Pure color math, token catalog (`183` colors + `26` TextMate rules + `4` semantic tokens), mapping, syntax/semantic policies, contrast/slider/wash guards, `buildThemeDocument`, domain errors |
+| `packages/application` (`@md3-theme/application`) | Application | Outbound port contracts (`ColorSchemeGeneratorPort`, `PaletteBankPort`, `ThemeImporterPort`, `ThemeSinkPort`) + use cases (`generate-theme`, `import-theme`, `generate-matrix`, `reset-custom-theme`) |
+| `packages/adapter-outbound-mcu` | Outbound Adapter | `createMcuSchemeGenerator()`, `createMcuPaletteBank()` wrapping `@sandlada/mcu-helper` & `@material/material-color-utilities` |
+| `packages/adapter-outbound-fs` | Outbound Adapter | `createFsThemeSink()` writing `*-color-theme.json` files and updating `package.json` `contributes.themes` |
+| `packages/adapter-outbound-importers` | Outbound Adapter | `createMatugenJsonImporter()`, `createGenericJsonImporter()`, `createXmlThemeImporter()`, `createDefaultImporters()` |
+| `packages/adapter-outbound-vscode` | Outbound Adapter | `createVscodeThemeSink()` persisting custom themes to `globalStorageUri` and applying `workbench.colorCustomizations` / `editor.tokenColorCustomizations` |
+| `packages/adapter-inbound-vscode` | Inbound Adapter | `registerVscodeCommands()` for `md3Theme.generateTheme`, `md3Theme.importTheme`, and `md3Theme.resetCustomTheme` |
+| `packages/host-vscode` | Host | Pure VSCode extension composition root (`activate`, `deactivate`) |
+| `tests/architecture/layer-boundaries.test.js` | Tests | Enforces dependency rules, forbids relative package escapes, and forbids I/O/VSCode/MCU imports in `domain` and `application` |
+| `tests/domain/`, `tests/application/`, `tests/contracts/`, `tests/characterization/` | Tests | Unit, port/adapter contract, and 291-theme characterization tests (Vitest `node`) |
+
+Dev commands:
+
+- `pnpm install` (installs workspace dependencies and links `@md3-theme/*`)
+- `pnpm test` / `.\node_modules\.bin\vitest run` (runs all Vitest suites)
+- `.\node_modules\.bin\vitest run tests/architecture/layer-boundaries.test.js` (verifies hexagonal layer boundaries)
+
 ## Workflow (order matters; single-run + matrix DONE)
 
-1. `src/vscode-schema.js` — DONE (v1 source of truth): 183 workbench
+1. `packages/domain/src/entities/token-catalog.js` — DONE (v1 source of truth): 183 workbench
    color IDs (curated from `dark_modern.json`/`dark_vs.json`, incl. 6
    `menu.*` IDs so context menus use `surface` + `outlineVariant`
    border instead of the neutral fallback, 6
@@ -187,7 +220,7 @@ OpenCode one-file-two-appearances rule cannot carry over:
    fall back to VSCode defaults at runtime. `src/tui-schema.js` was
    removed (OpenCode 50 `theme.*` keys live in git history); do not
    resurrect it.
-2. `src/vscode-mapping.js` — DONE (v1 source of truth):
+2. `packages/domain/src/entities/token-mapping.js` — DONE (v1 source of truth):
    `resolveVscodeMapping(appearance, group, variant)` ->
    `{ colors, tokenRoles, semanticRoles }` (`BASE` + `WASH`/
    `LIGHT_STD`/`DARK_STD`/`REDUCED`/`HIGH`/`MONOCHROME`, mirroring the

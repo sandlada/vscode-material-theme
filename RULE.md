@@ -1,6 +1,6 @@
 # 编程语言配色（RULE）
 
-规范性规则见 `AGENTS.md`、`src/vscode-syntax-palettes.js` 与 `src/vscode-semantic-palettes.js`；本文件只保留表格。
+规范性规则见 `AGENTS.md`、`packages/domain/src/primitives/syntax-policy.js` 与 `packages/domain/src/primitives/semantic-policy.js`；本文件只保留表格。
 
 ## Bank 参数
 
@@ -71,7 +71,7 @@ light 不达标往深走（−10 至 T0），dark 往浅走（+10 至 T100）；
 
 ## 语义 Palette（git diff / problems；不随 variant 变）
 
-来源 `src/vscode-semantic-palettes.js`，bank 与 syntax 共用（`src/vscode-palette-bank.js`，chroma 75；gray = neutral C0）。语义色**禁止**用 DynamicScheme role（hue-330 主题不能把「新增」画成品红）。
+来源 `packages/domain/src/primitives/semantic-policy.js`，bank 与 syntax 共用（`packages/adapter-outbound-mcu/src/mcu-palette-bank.js`，chroma 75；gray = neutral C0）。语义色**禁止**用 DynamicScheme role（hue-330 主题不能把「新增」画成品红）。
 
 | 名称 | HCT hue | 状态 |
 |---|---|---|
@@ -112,11 +112,13 @@ diff wash（`tier: 'wash'`，`diffEditor.*Background` 专用，不随 variant �
 
 | 文件 | 职责 |
 |---|---|
-| `src/vscode-palette-bank.js` | 全域 tonal bank（12 hues × 11 tones + neutral） |
-| `src/vscode-syntax-palettes.js` | syntax 的 hue/tier + adaptive tone walk |
-| `src/vscode-semantic-palettes.js` | 語義 palette + 凍結 tone + guard |
-| `src/vscode-schema.js` | 153 workbench IDs + 26 scopes + `fontStyle`（冻结） |
-| `src/vscode-mapping.js` | UI `colors`（role / `{role,alpha}` / `{palette,tier,alpha}`） |
-| `scripts/generate-vscode-theme.mjs` | 生成 + UI/語法/語義/滑塊 guard |
+| `packages/adapter-outbound-mcu/src/mcu-palette-bank.js` | 全域 tonal bank（12 hues × 11 tones + neutral） |
+| `packages/domain/src/primitives/syntax-policy.js` | syntax 的 hue/tier + adaptive tone walk |
+| `packages/domain/src/primitives/semantic-policy.js` | 語義 palette + 凍結 tone + guard |
+| `packages/domain/src/entities/token-catalog.js` | 183 workbench IDs + 26 scopes + `fontStyle`（冻结） |
+| `packages/domain/src/entities/token-mapping.js` | UI `colors`（role / `{role,alpha}` / `{palette,tier,alpha}`） |
+| `packages/domain/src/primitives/theme-guards.js` | UI/語法/語義/滑塊 guard |
+| `packages/domain/src/entities/theme-document.js` | 组装 VSCode color-theme JSON |
+| `packages/application/` | 端口定义与生成/导入/矩阵/重置用例 |
 | `scripts/probe-syntax-palettes.mjs` | syntax 探针（只读） |
 | `scripts/probe-semantic-palettes.mjs` | 語義 探针（只读） |

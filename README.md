@@ -120,16 +120,20 @@ Or in VSCode: `Extensions: Install from VSIX...`.
 
 ### Run from source
 
-Prerequisites: [Bun](https://bun.sh/) (the generator is Bun-only;
-plain Node cannot resolve the extensionless ESM imports in
-`@material/material-color-utilities`). Running the themes does not
-need Bun — only regenerating them does.
+Prerequisites: [Node.js](https://nodejs.org/) + [pnpm](https://pnpm.io/) (and optionally [Bun](https://bun.sh/) for generator scripts). Running the pre-built `themes/*.json` files does not need `pnpm` — only development, testing, and regenerating themes do.
 
 ```sh
 git clone https://github.com/sandlada/vscode-material-theme.git
 cd vscode-material-theme
-bun install
+pnpm install
+pnpm test
 ```
+
+Useful `pnpm` dev commands:
+
+- `pnpm install` — install workspace dependencies and link `@md3-theme/*` packages
+- `pnpm test` (or `.\node_modules\.bin\vitest run`) — run all domain, application, contract, characterization, and architecture boundary tests
+- `.\node_modules\.bin\vitest run tests/architecture/layer-boundaries.test.js` — verify hexagonal layer boundaries
 
 Then:
 
@@ -196,10 +200,19 @@ Not yet available: `hc-black` / `hc-light` high-contrast entries.
 - [Bun](https://bun.sh/) only for running the generator scripts;
   the shipped `themes/*.json` files have no runtime dependencies.
 
-## Extension Settings
+## Extension Settings & Commands
 
-This extension contributes color themes only. It adds no settings or
-commands. Customize appearance per theme via:
+### Commands
+
+Open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) to run:
+
+- **MD3 Theme: Generate Custom Theme** (`md3Theme.generateTheme`) — Pick a source mode (`Hex Color` or `HCT Hue 0-360`), MD3 variant (9 variants), appearance (`light`, `dark`, `dark-oled`), and contrast level (`default`, `high`, `reduced`). Generates and applies the theme immediately via `workbench.colorCustomizations`, `editor.tokenColorCustomizations`, and `editor.semanticTokenColorCustomizations`.
+- **MD3 Theme: Import External Theme** (`md3Theme.importTheme`) — Import a `.json` or `.xml` theme file and apply it immediately. Supports **Matugen JSON** (`matugen image ... --json hex`, including `amoled` -> `dark-oled`), **Generic MD3 JSON** (`{ name?, appearances: { light?, dark?, 'dark-oled'? }, tokenPatches? }`), and **XML** (Android `colors.xml` or `<md3-theme>`). Contrast guard warnings can optionally be acknowledged before applying.
+- **MD3 Theme: Reset Custom Theme** (`md3Theme.resetCustomTheme`) — Cleanly removes only the customizations written by this extension without touching your own user settings.
+
+### Manual Customization
+
+Customize appearance per theme via:
 
 - `workbench.colorCustomizations`
 - `editor.tokenColorCustomizations` (including
