@@ -1,5 +1,4 @@
-import { describe, it } from 'node:test';
-import assert from 'node:assert/strict';
+import { describe, it, expect } from 'vitest';
 import {
     argbFromHex,
     buildThemeDocument,
@@ -172,12 +171,12 @@ describe('policies, guards, and theme-document', () => {
             semanticInts
         });
 
-        assert.equal(doc.$schema, 'vscode://schemas/color-theme');
-        assert.equal(doc.name, 'MD3:Expressive 150 Dark');
-        assert.equal(Object.keys(doc.colors).length, 183);
-        assert.equal(doc.tokenColors.length, 26);
-        assert.equal(doc.semanticHighlighting, true);
-        assert.equal(Object.keys(doc.semanticTokenColors).length, 4);
+        expect(doc.$schema).toBe('vscode://schemas/color-theme');
+        expect(doc.name).toBe('MD3:Expressive 150 Dark');
+        expect(Object.keys(doc.colors)).toHaveLength(183);
+        expect(doc.tokenColors).toHaveLength(26);
+        expect(doc.semanticHighlighting).toBe(true);
+        expect(Object.keys(doc.semanticTokenColors)).toHaveLength(4);
     });
 
     it('fails closed on contrast violations, opaque sliders, and schema drift', () => {
@@ -188,13 +187,12 @@ describe('policies, guards, and theme-document', () => {
                 'scrollbarSlider.background': 'onSurfaceVariant'
             }
         });
-        assert.throws(() => guardContrast(darkHalf, badMapping, 'bad', 4.5), ContrastViolationError);
-        assert.throws(() => guardSliderTranslucency(badMapping, 'bad'), DomainValidationError);
+        expect(() => guardContrast(darkHalf, badMapping, 'bad', 4.5)).toThrow(ContrastViolationError);
+        expect(() => guardSliderTranslucency(badMapping, 'bad')).toThrow(DomainValidationError);
 
         const driftedCatalog = createTokenCatalog({ tokenRules: { remove: ['invalid'] } });
-        assert.throws(
-            () => resolveSyntaxPalettes('dark', 'default', [darkHalf.surface], paletteBank, driftedCatalog),
-            SchemaDriftError
-        );
+        expect(
+            () => resolveSyntaxPalettes('dark', 'default', [darkHalf.surface], paletteBank, driftedCatalog)
+        ).toThrow(SchemaDriftError);
     });
 });
