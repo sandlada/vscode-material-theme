@@ -12,14 +12,18 @@
   "bugs": {
     "url": "https://github.com/sandlada/vscode-material-theme/issues"
   },
+  "main": "./dist/extension.cjs",
   "scripts": {
-    "generate:vscode": "bun scripts/generate-vscode-theme.mjs",
-    "matrix:vscode": "bun scripts/generate-vscode-matrix.mjs --out ./themes",
+    "test": "vitest run",
+    "build:extension": "node scripts/build.mjs --target=extension",
+    "build:cli": "node scripts/build.mjs --target=cli",
+    "build": "node scripts/build.mjs",
+    "generate:vscode": "node scripts/build.mjs --target=cli && node dist/cli-single.mjs",
+    "matrix:vscode": "node scripts/build.mjs --target=cli && node dist/cli-matrix.mjs --out ./themes",
     "probe:semantic": "bun scripts/probe-semantic-palettes.mjs",
     "probe:syntax": "bun scripts/probe-syntax-palettes.mjs",
     "probe": "bun scripts/probe-semantic-palettes.mjs && bun scripts/probe-syntax-palettes.mjs",
-    "package": "vsce package",
-    "test": "vitest run"
+    "package": "pnpm run build:extension && vsce package"
   },
   "packageManager": "pnpm@12.14.0",
   "keywords": [
@@ -43,6 +47,20 @@
     "vscode": "^1.80.0"
   },
   "contributes": {
+    "commands": [
+      {
+        "command": "md3Theme.generateTheme",
+        "title": "MD3 Theme: Generate Custom Theme"
+      },
+      {
+        "command": "md3Theme.importTheme",
+        "title": "MD3 Theme: Import External Theme (Matugen / JSON / XML)"
+      },
+      {
+        "command": "md3Theme.resetCustomTheme",
+        "title": "MD3 Theme: Reset Custom Theme"
+      }
+    ],
     "themes": [
       {
         "label": "MD3:Monochrome 0 Light",

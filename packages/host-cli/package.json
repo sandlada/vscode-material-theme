@@ -1,0 +1,15 @@
+{
+  "name": "@md3-theme/host-cli",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "CLI composition root for Material Design 3 VSCode themes.",
+  "license": "MIT",
+  "dependencies": {
+    "@md3-theme/application": "workspace:*",
+    "@md3-theme/adapter-outbound-mcu": "workspace:*",
+    "@md3-theme/adapter-outbound-importers": "workspace:*",
+    "@md3-theme/adapter-outbound-fs": "workspace:*",
+    "@md3-theme/adapter-inbound-cli": "workspace:*"
+  }
+}
