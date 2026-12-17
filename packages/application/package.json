@@ -1,0 +1,14 @@
+{
+  "name": "@md3-theme/application",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Application layer (ports and use cases) for Material Design 3 VSCode color themes.",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "dependencies": {
+    "@md3-theme/domain": "workspace:*"
+  }
+}
