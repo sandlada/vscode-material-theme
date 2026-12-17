@@ -1,0 +1,15 @@
+{
+  "name": "@md3-theme/adapter-outbound-importers",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Outbound theme importer adapters (Matugen JSON, Generic JSON, Android/MD3 XML) for Material Design 3 VSCode themes.",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "dependencies": {
+    "@md3-theme/application": "workspace:*",
+    "@md3-theme/domain": "workspace:*"
+  }
+}
