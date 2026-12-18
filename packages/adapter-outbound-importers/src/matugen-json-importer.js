@@ -13,6 +13,53 @@ const IMPORTER_ID = 'matugen-json';
 const APPEARANCE_KEYS = new Set(['light', 'dark', 'amoled']);
 
 /**
+ * Locate the end of the first export without treating braces in strings as
+ * delimiters. JSON.parse still validates the entire first document.
+ * @param {string} text Trimmed file contents.
+ * @returns {string}
+ */
+function firstExport(text) {
+    if (!text.startsWith('{')) return text;
+    let depth = 0;
+    let quoted = false;
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (quoted && ch === '\\') {
+            i++;
+        } else if (ch === '"') {
+            quoted = !quoted;
+        } else if (!quoted && ch === '{') {
+            depth++;
+        } else if (!quoted && ch === '}' && --depth === 0) {
+            return text.slice(0, i + 1);
+        }
+    }
+    return text;
+}
+
+/**
+ * Accept appended copies only when every export is textually identical.
+ * @param {unknown} input
+ * @returns {Record<string, unknown>}
+ */
+function parseMatugenExport(input) {
+    if (typeof input !== 'string') return parseJsonObject(input, IMPORTER_ID);
+    const text = input.trim();
+    const first = firstExport(text);
+    const parsed = parseJsonObject(first, IMPORTER_ID);
+    let rest = text.slice(first.length).trimStart();
+    while (rest) {
+        if (!rest.startsWith(first)) {
+            throw new DomainValidationError(
+                'Matugen JSON contains different exports or trailing data. Export one theme to a new file using > instead of >>.'
+            );
+        }
+        rest = rest.slice(first.length).trimStart();
+    }
+    return parsed;
+}
+
+/**
  * Extract a color string from a Matugen color entry.
  * Accept a legacy string or a wrapped Matugen color value.
  * @param {unknown} entry
@@ -121,7 +168,7 @@ export function createMatugenJsonImporter() {
         id: IMPORTER_ID,
 
         supports(input) {
-            const parsed = tryParseJsonObject(input);
+            const parsed = tryParseJsonObject(typeof input === 'string' ? firstExport(input.trim()) : input);
             if (!parsed || !parsed.colors || typeof parsed.colors !== 'object' || Array.isArray(parsed.colors)) {
                 return false;
             }
@@ -130,7 +177,7 @@ export function createMatugenJsonImporter() {
         },
 
         importTheme(rawContent, options) {
-            const parsed = parseJsonObject(rawContent, IMPORTER_ID);
+            const parsed = parseMatugenExport(rawContent);
             if (!parsed.colors || typeof parsed.colors !== 'object' || Array.isArray(parsed.colors)) {
                 throw new DomainValidationError(`${IMPORTER_ID}: missing 'colors' object`);
             }

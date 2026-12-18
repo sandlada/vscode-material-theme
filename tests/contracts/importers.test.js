@@ -698,6 +698,24 @@ ${toColorTags({ ...DARK_CORE_CAMEL, surface: '#000000' })}
 describe('strict import contracts', () => {
     const appearances = { light: LIGHT_CORE_CAMEL, dark: DARK_CORE_CAMEL };
 
+    it('imports identical appended Matugen exports once and rejects conflicting or truncated tails', async () => {
+        const themeSink = createFakeThemeSinkPort();
+        const execute = createImportThemeUseCase({
+            importers: createDefaultImporters(), paletteBank: createFakePaletteBankPort(), themeSink
+        }).execute;
+        const colors = Object.fromEntries(Object.keys(appearances.light).map((key) => [
+            key, { light: { color: appearances.light[key] }, dark: { color: appearances.dark[key] } }
+        ]));
+        const raw = JSON.stringify({ image: 'a"}{b', colors }, null, 2) + '\n';
+        for (const tail of [raw.replace('image', 'name'), raw.slice(0, -4), 'garbage']) {
+            await expect(execute({ rawContent: raw + tail })).rejects.toThrow(/different exports or trailing data/);
+        }
+        expect(themeSink.written).toEqual([]);
+        const result = await execute({ rawContent: raw + raw, options: { appearances: ['light'] } });
+        expect(result.importerId).toBe('matugen-json');
+        expect(themeSink.written).toHaveLength(1);
+    });
+
     it('auto-selects Matugen for role keyed strings', async () => {
         const colors = Object.fromEntries(Object.keys(appearances.light).map((key) => [
             key, { light: appearances.light[key], dark: appearances.dark[key] }
