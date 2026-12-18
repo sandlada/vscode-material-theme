@@ -23,7 +23,7 @@ import { DomainValidationError, InvalidTokenError } from '../errors/domain-error
  * @param {string} appearance
  * @returns {Record<string, number>}
  */
-function validateRoleMap(map, appearance) {
+export function validateRoleMap(map, appearance) {
     if (!map || typeof map !== 'object' || Array.isArray(map)) {
         throw new DomainValidationError(`ColorScheme.${appearance} must be a non-null role map`);
     }

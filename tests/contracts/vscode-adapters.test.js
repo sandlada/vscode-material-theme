@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-    assertThemeSinkPort, createGenerateThemeUseCase, createResetCustomThemeUseCase
+    assertThemeSinkPort, createGenerateThemeUseCase, createImportThemeUseCase, createResetCustomThemeUseCase
 } from '../../packages/application/src/index.js';
-import { ContrastViolationError } from '../../packages/domain/src/index.js';
+import { ContrastViolationError, formatHex } from '../../packages/domain/src/index.js';
+import { createDefaultImporters } from '../../packages/adapter-outbound-importers/src/index.js';
 import {
     createVscodeThemeSink,
     MANAGED_CUSTOMIZATIONS_STATE_KEY
@@ -327,7 +328,7 @@ describe('adapter-inbound-vscode (registerVscodeCommands)', () => {
         };
 
         const disposables = registerVscodeCommands({ vscodeApi, context, useCases });
-        expect(disposables).toHaveLength(5);
+        expect(disposables).toHaveLength(6);
         expect([...commandHandlers.keys()]).toEqual([
             'md3Theme.generateTheme',
             'md3Theme.importTheme',
@@ -778,6 +779,141 @@ describe('VSCode session lifecycle', () => {
             await vi.waitFor(() => expect(execute).toHaveBeenCalledTimes(index + 2));
             expect(execute.mock.calls[index + 1][0].options.allowContrastWarnings).toBeUndefined();
         }
+    });
+});
+
+describe('VS Code CSS import sessions', () => {
+    const cssSource = ':root { --primary: #abc; }';
+    const sessionKey = 'md3Theme.activeSession';
+
+    it('lets the picker apply either the original dark surface or the OLED overlay', async () => {
+        const env = createMockVscodeEnv();
+        const { dark } = await createMcuSchemeGenerator().generate({
+            sourceHex: '#6750a4', variant: 'TonalSpot', contrastLevel: 0, specVersion: '2025', oled: false
+        });
+        const declarations = Object.entries(dark).map(([role, color]) => `--${role}: ${formatHex(color)};`).join(' ');
+        const file = env.makeUri('/overlay.css');
+        env.fsFiles.set(file.path, `:root { ${declarations} } .dark-oled { --surface: #000; --background: #000 }`);
+        env.vscodeApi.window.showOpenDialog.mockResolvedValue([file]);
+        const themeSink = createVscodeThemeSink(env);
+        registerVscodeCommands({ ...env, useCases: {
+            generateTheme: { execute: vi.fn() },
+            importTheme: createImportThemeUseCase({
+                importers: createDefaultImporters(), paletteBank: createMcuPaletteBank(), themeSink
+            }),
+            resetCustomTheme: createResetCustomThemeUseCase({ themeSink })
+        } });
+        for (const [mode, expected] of [['dark', formatHex(dark.surface)], ['dark-oled', '#000000']]) {
+            env.vscodeApi.window.showQuickPick.mockImplementationOnce(async (items) => items.find((item) => item.value === mode));
+            await env.commandHandlers.get('md3Theme.importTheme')();
+            expect(env.globalStateStore.get(sessionKey).css.singleAppearance).toBe(mode);
+            expect(env.globalConfig.get('workbench.colorCustomizations')[DEFAULT_SELECTOR]['editor.background']).toBe(expected);
+        }
+    });
+
+    function setup(activeThemeKind = 2) {
+        const env = createMockVscodeEnv({ activeThemeKind });
+        const file = env.makeUri('/palette.CSS');
+        env.fsFiles.set(file.path, cssSource);
+        env.vscodeApi.window.showOpenDialog.mockResolvedValue([file]);
+        const inspect = vi.fn(async () => ({ needsAppearance: true, appearances: ['light', 'dark', 'dark-oled'] }));
+        const build = async ({ options }) => ({ name: 'CSS MD3 Theme', themes: [{ ...SAMPLE_THEME, appearance: options.appearances[0] }] });
+        const execute = vi.fn(build);
+        const validate = vi.fn(build);
+        const reset = vi.fn(async () => ({ reset: true }));
+        const useCases = {
+            generateTheme: { execute: vi.fn() },
+            importTheme: { inspect, execute, validate },
+            resetCustomTheme: { execute: reset }
+        };
+        const start = () => registerVscodeCommands({ ...env, useCases });
+        const changeMode = (kind) => {
+            env.vscodeApi.window.activeColorTheme.kind = kind;
+            for (const listener of env.themeChangeListeners) listener({ kind });
+        };
+        return { ...env, start, changeMode, inspect, execute, validate, reset };
+    }
+
+    it('limits Import Anyway to the retry and rechecks contrast on appearance changes', async () => {
+        const env = setup();
+        env.inspect.mockResolvedValue({ needsAppearance: false, appearances: ['light', 'dark'] });
+        env.execute.mockRejectedValueOnce(new ContrastViolationError('contrast below 4.5'));
+        env.vscodeApi.window.showWarningMessage.mockResolvedValue('Import Anyway');
+        env.start();
+        await env.commandHandlers.get('md3Theme.importTheme')();
+        expect(env.execute.mock.calls[1][0].options.allowContrastWarnings).toBe(true);
+        expect(env.globalStateStore.get(sessionKey).css).not.toHaveProperty('acknowledged');
+        env.execute.mockRejectedValueOnce(new ContrastViolationError('light contrast below 4.5'));
+        env.changeMode(1);
+        await vi.waitFor(() => expect(env.reset).toHaveBeenCalledOnce());
+        expect(env.execute.mock.calls[2][0].options.allowContrastWarnings).toBeUndefined();
+        expect(env.globalStateStore.get(sessionKey).lastTheme).toBeUndefined();
+    });
+
+    it('ignores legacy CSS acknowledgements and follows the current contrast setting', async () => {
+        const env = setup();
+        env.globalStateStore.set(sessionKey, {
+            kind: 'imported', rawContent: cssSource, css: { appearances: ['dark'], acknowledged: true }
+        });
+        env.start();
+        await vi.waitFor(() => expect(env.execute).toHaveBeenCalledOnce());
+        expect(env.execute.mock.calls[0][0].options.allowContrastWarnings).toBeUndefined();
+        expect(env.globalStateStore.get(sessionKey).css).not.toHaveProperty('acknowledged');
+        env.globalConfig.set('md3Theme.allowContrastWarnings', true);
+        env.configChangeListeners[0]({ affectsConfiguration: (key) => key === 'md3Theme.allowContrastWarnings' });
+        await vi.waitFor(() => expect(env.execute).toHaveBeenCalledTimes(2));
+        expect(env.execute.mock.calls[1][0].options.allowContrastWarnings).toBe(true);
+    });
+
+    it('saves a checked CSS palette while inactive, applies it on match, and suspends on mode change', async () => {
+        const env = setup();
+        env.start();
+        env.vscodeApi.window.showQuickPick.mockResolvedValue({ value: 'light' });
+        await env.commandHandlers.get('md3Theme.importTheme')();
+        expect(env.vscodeApi.window.showOpenDialog.mock.calls[0][0].filters['Theme Files']).toContain('css');
+        expect(env.inspect).toHaveBeenCalledWith({ rawContent: cssSource, importerId: 'css-theme' });
+        expect(env.validate).toHaveBeenCalledOnce();
+        expect(env.execute).not.toHaveBeenCalled();
+        expect(env.globalStateStore.get(sessionKey)).toMatchObject({ css: { singleAppearance: 'light' }, rawContent: cssSource });
+        env.changeMode(1);
+        await vi.waitFor(() => expect(env.globalStateStore.get(sessionKey)?.lastTheme?.appearance).toBe('light'));
+        expect(env.execute.mock.calls[0][0].options.singleAppearance).toBe('light');
+        env.changeMode(2);
+        await vi.waitFor(() => expect(env.globalStateStore.get(sessionKey)?.lastTheme).toBeUndefined());
+        expect(env.reset).toHaveBeenCalledTimes(2);
+        expect(env.globalStateStore.has(sessionKey)).toBe(true);
+        await env.commandHandlers.get('md3Theme.resetCustomTheme')();
+        expect(env.globalStateStore.has(sessionKey)).toBe(false);
+    });
+
+    it('restores the selected mode and retains the import when the picker is cancelled', async () => {
+        const env = setup(1);
+        env.globalStateStore.set(sessionKey, {
+            kind: 'imported', rawContent: cssSource, css: { appearances: ['light'], singleAppearance: 'light' }
+        });
+        env.start();
+        await vi.waitFor(() => expect(env.globalStateStore.get(sessionKey)?.lastTheme?.appearance).toBe('light'));
+        await env.commandHandlers.get('md3Theme.importTheme')();
+        expect(env.execute).toHaveBeenCalledOnce();
+        expect(env.validate).not.toHaveBeenCalled();
+        expect(env.reset).not.toHaveBeenCalled();
+        expect(env.globalStateStore.get(sessionKey).lastTheme.appearance).toBe('light');
+    });
+
+    it('reapplies a multi-mode CSS import in the current appearance without a preference prompt', async () => {
+        const env = setup();
+        env.inspect.mockResolvedValue({ needsAppearance: false, appearances: ['light', 'dark', 'dark-oled'] });
+        env.globalConfig.set('md3Theme.preferDarkOled', true);
+        env.start();
+        await env.commandHandlers.get('md3Theme.importTheme')();
+        expect(env.vscodeApi.window.showQuickPick).not.toHaveBeenCalled();
+        expect(env.execute.mock.calls[0][0].options.appearances).toEqual(['dark-oled']);
+        env.changeMode(1);
+        await vi.waitFor(() => expect(env.globalStateStore.get(sessionKey)?.lastTheme?.appearance).toBe('light'));
+        env.globalConfig.set('workbench.colorTheme', 'Another Light Theme');
+        env.configChangeListeners[0]({ affectsConfiguration: (key) => key === 'workbench.colorTheme' });
+        await vi.waitFor(() => expect(env.execute).toHaveBeenCalledTimes(3));
+        expect(env.execute.mock.calls[2][0].options.appearances).toEqual(['light']);
     });
 });
 

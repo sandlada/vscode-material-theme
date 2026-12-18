@@ -105,6 +105,6 @@ export {
     VSCODE_TOKEN_REDUCED
 } from './entities/token-mapping.js';
 
-export { createColorScheme } from './entities/color-scheme.js';
+export { createColorScheme, validateRoleMap } from './entities/color-scheme.js';
 
 export { buildThemeDocument } from './entities/theme-document.js';

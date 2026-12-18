@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+    createCssThemeImporter,
     createDefaultImporters,
     createGenericJsonImporter,
     createMatugenJsonImporter,
@@ -18,6 +19,7 @@ import {
     createFakePaletteBankPort,
     createFakeThemeSinkPort
 } from '../application/fakes.js';
+import { createSingleCliAdapter, parseSingleCliArgs } from '../../packages/adapter-inbound-cli/src/index.js';
 
 const LIGHT_CORE_SNAKE = {
     primary: '#0b57d0',
@@ -123,11 +125,257 @@ const DARK_CORE_CAMEL = {
     shadow: '#000000'
 };
 
+function cssBlock(selector, roles, prefix = '') {
+    return `${selector} { ${Object.entries(roles).map(([role, value]) => `--${prefix}${role}: ${value};`).join(' ')} }`;
+}
+
+describe('CSS theme imports', () => {
+    const importer = createCssThemeImporter();
+    const single = cssBlock(':root', DARK_CORE_CAMEL);
+    const dual = cssBlock('.light', LIGHT_CORE_SNAKE, 'md-sys-color-') +
+        cssBlock('[data-theme="dark"]', DARK_CORE_CAMEL);
+
+    it.each(['short first', 'long first'])('enforces the same variable depth with %s', (order) => {
+        const { primary, secondary, ...rest } = DARK_CORE_CAMEL;
+        const roles = order === 'short first'
+            ? { primary: 'var(--c75)', secondary: 'var(--c0)' }
+            : { secondary: 'var(--c0)', primary: 'var(--c75)' };
+        const chain = { ...roles, ...rest };
+        for (let i = 0; i < 150; i++) chain['c' + i] = i === 149 ? '#abc' : `var(--c${i + 1})`;
+        const input = cssBlock('.dark', chain);
+        expect(() => importer.inspect(input)).toThrow(/nesting is too deep/);
+        expect(() => importer.importTheme(input)).toThrow(/nesting is too deep/);
+        chain.c126 = '#abc';
+        expect(importer.importTheme(cssBlock('.dark', chain)).appearances.dark.secondary).toBe(argbFromHex('#abc'));
+    });
+
+    it('includes nested functions in the depth of a cached variable', () => {
+        const nested = (value) => 'light-dark('.repeat(64) + value + ', #fff)'.repeat(64);
+        const input = cssBlock('.light', {
+            ...LIGHT_CORE_CAMEL, primary: 'var(--brand)', brand: nested('#abc'), secondary: nested('var(--brand)')
+        });
+        expect(() => importer.inspect(input)).toThrow(/nesting is too deep/);
+    });
+
+    it.each([
+        ['direct', 'var(--primary)', ''],
+        ['indirect', 'color-mix(in srgb, var(--alias), white)', '.dark { --alias: var(--primary); }'],
+        ['nested', 'var(--brand, var(--alias))', ':root { --alias: var(--other); --other: var(--primary); }']
+    ])('rejects a %s cycle in an unused fallback before writing', async (_, fallback, extra) => {
+        const input = cssBlock(':root', {
+            ...DARK_CORE_CAMEL, brand: '#abc', primary: `var(--brand, ${fallback})`
+        }) + extra;
+        expect(() => importer.inspect(input)).toThrow(/cyclic var\(\) reference/);
+        const { importTheme, themeSink } = setup();
+        await expect(importTheme.execute({ rawContent: input, options: { singleAppearance: 'dark' } }))
+            .rejects.toThrow(/cyclic var\(\) reference/);
+        expect(themeSink.written).toEqual([]);
+    });
+
+    it('keeps unused fallback dependencies out of mode detection and color evaluation', () => {
+        const input = cssBlock(':root', {
+            ...DARK_CORE_CAMEL, brand: '#abc', primary: 'var(--brand, var(--alias))',
+            secondary: 'var(--brand, var(--missing))', unused: 'var(--unused)'
+        }) + '.dark { --alias: light-dark(#fff, var(--brand)) }';
+        expect(importer.inspect(input).needsAppearance).toBe(true);
+        const { dark } = importer.importTheme(input, { singleAppearance: 'dark' }).appearances;
+        expect(dark.primary).toBe(argbFromHex('#abc'));
+        expect(dark.secondary).toBe(dark.primary);
+    });
+
+    it('bounds repeated expansion before color conversion during inspection and import', () => {
+        const vars = { part0: '#abc' };
+        for (let i = 1; i <= 15; i++) vars['part' + i] = `var(--part${i - 1})var(--part${i - 1})`;
+        const input = cssBlock(':root', { ...vars, primary: 'var(--part15)' });
+        expect(() => importer.inspect(input)).toThrow(/expression expansion limit/);
+        expect(() => importer.importTheme(input, { singleAppearance: 'dark' })).toThrow(DomainValidationError);
+    });
+
+    it('bounds total expansion across individually small cached declarations', () => {
+        const vars = { chunk: 'a'.repeat(12000) };
+        for (let i = 0; i < 95; i++) vars['copy' + i] = i ? `var(--copy${i - 1})` : 'var(--chunk)';
+        const input = cssBlock(':root', { ...vars, primary: 'var(--copy94)' });
+        expect(() => importer.inspect(input)).toThrow(/total expansion limit/);
+    });
+
+    it('ignores unrelated mode variables and unused var fallbacks but follows indirect overrides', () => {
+        const base = cssBlock(':root', {
+            ...LIGHT_CORE_CAMEL, primary: 'var(--brand, var(--unused))', brand: 'var(--accent)', accent: '#abc'
+        });
+        const unrelated = base + '.dark { --spacing: 4px; --unused: #fff } .amoled { --gap: 1px }';
+        expect(importer.inspect(unrelated).needsAppearance).toBe(true);
+        const input = unrelated + '.dark { --accent: #123 }';
+        expect(importer.inspect(input)).toEqual({ appearances: ['light', 'dark'], needsAppearance: false });
+        const { light, dark } = importer.importTheme(input).appearances;
+        expect(light.primary).toBe(argbFromHex('#abc'));
+        expect(dark.primary).toBe(argbFromHex('#123'));
+    });
+
+    it('merges shared roles into only the declared mode when the base is incomplete', () => {
+        const { surface, ...rest } = DARK_CORE_CAMEL;
+        const input = cssBlock(':root', { surface }) + cssBlock('.dark', rest);
+        expect(importer.inspect(input)).toEqual({ appearances: ['dark'], needsAppearance: false });
+        expect(importer.importTheme(input).appearances.dark.surface).toBe(argbFromHex(surface));
+        expect(() => importer.importTheme(input + '.light { --primary: #abc }')).toThrow(/light.*missing required/);
+    });
+
+    it('recognizes a single mode that supplies a required helper variable', () => {
+        const input = cssBlock(':root', { ...DARK_CORE_CAMEL, primary: 'var(--brand)' }) + '.dark { --brand: #123 }';
+        expect(importer.inspect(input)).toEqual({ appearances: ['dark'], needsAppearance: false });
+        expect(importer.importTheme(input).appearances.dark.primary).toBe(argbFromHex('#123'));
+    });
+
+    it('keeps light-dark() inside a single scoped palette local to that mode', () => {
+        const input = cssBlock('.dark', { ...DARK_CORE_CAMEL, primary: 'light-dark(#fff, #123)' });
+        expect(importer.inspect(input)).toEqual({ appearances: ['dark'], needsAppearance: false });
+        expect(importer.importTheme(input).appearances.dark.primary).toBe(argbFromHex('#123'));
+    });
+
+    it('counts functions and variable references against one nesting limit', () => {
+        const variables = { primary: 'var(--c0)' };
+        for (let index = 0; index < 60; index++) {
+            const next = index === 59 ? '#fff' : `var(--c${index + 1})`;
+            variables['c' + index] = 'light-dark('.repeat(40) + next + ', #fff)'.repeat(40);
+        }
+        const input = cssBlock(':root', variables);
+        expect(() => importer.inspect(input)).toThrow(/nesting is too deep/);
+        expect(() => importer.importTheme(input)).toThrow(InvalidTokenError);
+    });
+
+    it.each([
+        ['light', 'dark', 'light-dark(var(--missing), #abc)'],
+        ['dark', 'light', 'light-dark(#abc, var(--missing))']
+    ])('rejects a missing %s branch even with a separate %s override', async (mode, other, pair) => {
+        const input = cssBlock(':root', { ...LIGHT_CORE_CAMEL, primary: 'var(--pair)', pair }) +
+            cssBlock('.' + other, { surface: '#111' });
+        const error = new RegExp(`css-theme[.]${mode} .*undefined CSS variable '--missing'`);
+        expect(() => importer.inspect(input)).toThrow(error);
+        const { importTheme, themeSink } = setup();
+        await expect(importTheme.execute({ rawContent: input, options: { appearances: [other] } })).rejects.toThrow(error);
+        expect(themeSink.written).toEqual([]);
+    });
+
+    it('keeps the unlabelled base selectable alongside an OLED overlay', async () => {
+        const input = single + '.dark-oled { --surface: #000; --background: #000 }';
+        expect(importer.inspect(input)).toEqual({ appearances: ['light', 'dark', 'dark-oled'], needsAppearance: true });
+        const { importTheme, themeSink } = setup();
+        const cli = createSingleCliAdapter({
+            importTheme, generateTheme: { execute: () => { throw new Error('unexpected generate'); } },
+            readTextFile: async () => input
+        });
+        const flags = ['--import', 'palette.css', '--out', 'themes', '--allow-contrast-warnings'];
+        await cli.run([...flags, '--appearance', 'dark']);
+        await cli.run([...flags, '--oled']);
+        expect(themeSink.written.map((theme) => [theme.appearance, theme.document.colors['editor.background']]))
+            .toEqual([['dark', DARK_CORE_CAMEL.surface], ['dark-oled', '#000000']]);
+    });
+
+    it('reads base and mode scopes and normalizes different names for the same role', () => {
+        const base = cssBlock(':root', LIGHT_CORE_SNAKE, 'md-sys-color-');
+        const dark = cssBlock(':root', DARK_CORE_CAMEL);
+        const input = `/* MD3 */ ${base} @media (prefers-color-scheme: dark) { ${dark} }`;
+        expect(importer.supports(input)).toBe(true);
+        expect(importer.supports('<resources/>')).toBe(false);
+        expect(importer.inspect(input)).toEqual({ appearances: ['light', 'dark'], needsAppearance: false });
+        const { appearances } = importer.importTheme(input);
+        expect(appearances.light.onSurface).toBe(argbFromHex('#1f1f1f'));
+        expect(appearances.dark.onSurface).toBe(argbFromHex('#e3e3e3'));
+        expect(importer.importTheme(dual).appearances).toEqual(appearances);
+    });
+
+    it('evaluates nested var(), light-dark(), and color-mix() in each appearance', () => {
+        const roles = Object.fromEntries(Object.entries(LIGHT_CORE_CAMEL).map(([role, value]) =>
+            [role, `light-dark(${value}, ${DARK_CORE_CAMEL[role]})`]));
+        const input = cssBlock(':root', {
+            ...roles,
+            'light-brand': 'hsl(0 100% 50%)',
+            'dark-brand': 'rgb(0 0 255)',
+            'brand-pair': 'light-dark(var(--light-brand), var(--dark-brand))',
+            primary: 'color-mix(in srgb, var(--brand-pair) 50%, var(--default-brand, #ffffff))',
+            secondary: 'color-mix(in oklab, #6750a4 80%, white)',
+            tertiary: 'oklch(60% .2 40)'
+        });
+        const { appearances } = importer.importTheme(input);
+        expect(appearances.light.primary).toBe(argbFromHex('#ff8080'));
+        expect(appearances.dark.primary).toBe(argbFromHex('#8080ff'));
+        expect(appearances.light.secondary).toBe(argbFromHex('#8272b7'));
+        expect(appearances.dark.tertiary).toBe(argbFromHex('#dc4400'));
+    });
+
+    it('uses only the chosen appearance for an unlabelled palette', () => {
+        expect(importer.inspect(single)).toEqual({ appearances: ['light', 'dark', 'dark-oled'], needsAppearance: true });
+        expect(() => importer.importTheme(single)).toThrow(/choose light/);
+        expect(Object.keys(importer.importTheme(single, { singleAppearance: 'dark' }).appearances)).toEqual(['dark']);
+        const oled = cssBlock('.amoled', { ...DARK_CORE_CAMEL, surface: '#000', background: '#000' });
+        expect(importer.inspect(oled)).toEqual({ appearances: ['dark-oled'], needsAppearance: false });
+    });
+
+    it.each([
+        ['var(--missing)', /--primary at 1:9.*undefined CSS variable/],
+        ['var(--primary, #fff)', /cyclic var\(\)/],
+        ['color-mix(in srgb, #fff 49.999%, #000 50%)', /opaque CSS color/],
+        ['rgba(1, 2, 3, .9999)', /opaque CSS color/],
+        ['#00000080', /opaque CSS color/],
+        ['light-dark(#abc)', /requires two colors/],
+        ['color-mix(not-a-space, red, blue)', /opaque CSS color/]
+    ])('rejects %s in a role declaration', (primary, expected) => {
+        const input = cssBlock(':root', { ...DARK_CORE_CAMEL, primary });
+        expect(() => importer.importTheme(input, { singleAppearance: 'dark' })).toThrow(expected);
+    });
+
+    it('rejects unknown and duplicate roles and requires the full palette', () => {
+        expect(() => importer.inspect(':root { --md-sys-color-made-up: #fff; }')).toThrow(/unknown MD3 role/);
+        expect(() => importer.inspect('.dark { --on-primary: #fff; --on_primary: #fff; }')).toThrow(/duplicate MD3 role/);
+        expect(() => importer.importTheme('.dark { --primary: #fff; }')).toThrow(/missing required core MD3 roles/);
+        expect(() => importer.inspect('.dark { --primary: #fff;')).toThrow(/Unclosed block/);
+    });
+
+    function setup() {
+        const themeSink = createFakeThemeSinkPort();
+        const importTheme = createImportThemeUseCase({
+            importers: createDefaultImporters(), paletteBank: createFakePaletteBankPort(), themeSink
+        });
+        return { importTheme, themeSink };
+    }
+
+    it('validates a single imported appearance without writing and rejects missing modes and nonblack OLED', async () => {
+        const { importTheme, themeSink } = setup();
+        const options = { singleAppearance: 'dark', allowContrastWarnings: true };
+        const validated = await importTheme.validate({ rawContent: single, options });
+        expect(validated.themes.map((theme) => theme.appearance)).toEqual(['dark']);
+        expect(themeSink.written).toEqual([]);
+        await expect(importTheme.execute({ rawContent: single, options: { ...options, appearances: ['dark', 'light'] } }))
+            .rejects.toThrow(/no light appearance/);
+        await expect(importTheme.execute({ rawContent: cssBlock('.dark-oled', DARK_CORE_CAMEL), options }))
+            .rejects.toThrow(/black/i);
+        expect(themeSink.written).toEqual([]);
+        const applied = await importTheme.execute({ rawContent: single, options });
+        expect(applied.importerId).toBe('css-theme');
+        expect(themeSink.written).toEqual(applied.themes);
+    });
+
+    it('routes one or two CSS appearances through the CLI and rejects ambiguous options', async () => {
+        const { importTheme, themeSink } = setup();
+        const cli = createSingleCliAdapter({
+            importTheme,
+            generateTheme: { execute: () => { throw new Error('unexpected generate'); } },
+            readTextFile: async (path) => path === 'single.CSS' ? single : dual
+        });
+        const flags = ['--out', 'themes', '--allow-contrast-warnings'];
+        await expect(cli.run(['--import', 'single.CSS', ...flags])).rejects.toThrow(/requires --appearance/);
+        expect(() => parseSingleCliArgs(['--import', 'single.CSS', '--appearance', 'dark', '--oled', ...flags]))
+            .toThrow(/cannot be combined/);
+        expect(themeSink.written).toEqual([]);
+        await cli.run(['--import', 'single.CSS', '--appearance', 'dark', ...flags]);
+        await cli.run(['--import', 'dual.css', ...flags]);
+        expect(themeSink.written.map((theme) => theme.appearance)).toEqual(['dark', 'light', 'dark']);
+    });
+});
+
 describe('ThemeImporterPort adapters', () => {
     it('exports default importers satisfying assertThemeImporterPort', () => {
         const importers = createDefaultImporters();
-        expect(importers).toHaveLength(3);
-        expect(importers.map((i) => i.id)).toEqual(['matugen-json', 'generic-json', 'xml-theme']);
+        expect(importers.map((i) => i.id)).toEqual(['matugen-json', 'generic-json', 'xml-theme', 'css-theme']);
         for (const importer of importers) {
             expect(assertThemeImporterPort(importer)).toBe(importer);
         }

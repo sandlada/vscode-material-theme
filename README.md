@@ -207,9 +207,47 @@ Not yet available: `hc-black` / `hc-light` high-contrast entries.
 Open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) to run:
 
 - **MD3 Theme: Generate Custom Theme** (`md3Theme.generateTheme`) â€” Pick a source mode (`Hex Color` or `HCT Hue 0-360`), MD3 variant (9 variants), and contrast level (`default`, `high`, `reduced`). Each run saves **Light**, **Dark**, and **Dark OLED** theme files. For a dark base theme, choose which dark appearance to apply. The `md3Theme.preferDarkOled` setting determines which choice appears first. Light base themes use **Light**. At the final prompt, enter a name to identify all three theme files. The extension applies the generated theme to the selected base theme via theme-specific entries in `workbench.colorCustomizations`, `editor.tokenColorCustomizations`, and `editor.semanticTokenColorCustomizations`. The theme picker can preview other themes while these customizations are active.
-- **MD3 Theme: Import External Theme** (`md3Theme.importTheme`) â€” Import a `.json` or `.xml` theme file and apply it immediately. Supports **Matugen JSON** (wrapped and legacy exports in `hex`, `strip`, `rgb`, `rgba`, `hsl`, or `hsla`, including `amoled` -> `dark-oled`), **Generic MD3 JSON** (`{ name?, appearances: { light, dark, 'dark-oled'? }, tokenPatches? }`), and **XML** (Android `colors.xml` or `<md3-theme>`). Contrast guard warnings can be acknowledged for the current import. Imports require explicit roles, and Dark OLED requires a black editor background.
+- **MD3 Theme: Import External Theme** (`md3Theme.importTheme`) — Import **Matugen JSON** (wrapped and legacy exports in `hex`, `strip`, `rgb`, `rgba`, `hsl`, or `hsla`, including `amoled` -> `dark-oled`), **Generic MD3 JSON** (`{ name?, appearances: { light, dark, 'dark-oled'? }, tokenPatches? }`), **XML** (Android `colors.xml` or `<md3-theme>`), or **CSS** with MD3 color variables. Contrast guard warnings can be acknowledged for the current import. Imports require explicit roles, and Dark OLED requires a black editor background.
 - **MD3 Theme: Export Current Theme** (`md3Theme.exportTheme`) — Save the current custom theme to a VSCode color-theme JSON file.
 - **MD3 Theme: Reset Custom Theme** (`md3Theme.resetCustomTheme`) â€” Cleanly removes only the customizations written by this extension without touching your own user settings.
+
+### Import CSS Color Variables
+
+Save the following as `palette.css` and choose **Light** when importing it from the Command Palette. A single palette stays saved when VS Code switches appearances and applies again when the selected appearance returns.
+
+```css
+:root {
+    --brand: #0b57d0;
+    --md-sys-color-primary: var(--brand);
+    --md-sys-color-on-primary: #ffffff;
+    --md-sys-color-primary-container: #d3e3fd;
+    --md-sys-color-on-primary-container: #041e49;
+    --md-sys-color-secondary: #00639b;
+    --md-sys-color-secondary-container: #c2e7ff;
+    --md-sys-color-on-secondary-container: #001d35;
+    --md-sys-color-tertiary: #146c2e;
+    --md-sys-color-error: #b3261e;
+    --md-sys-color-on-error: #ffffff;
+    --md-sys-color-surface: #fcfcfc;
+    --md-sys-color-on-surface: #1f1f1f;
+    --md-sys-color-on-surface-variant: #444746;
+    --md-sys-color-outline: #747775;
+    --md-sys-color-outline-variant: #c4c7c5;
+    --md-sys-color-surface-container-lowest: #fdfdfd;
+    --md-sys-color-surface-container-low: #f5f6f7;
+    --md-sys-color-surface-container: #eef0f2;
+    --md-sys-color-surface-container-high: #e8eaed;
+    --md-sys-color-surface-container-highest: #dfe1e5;
+    --md-sys-color-surface-bright: #fcfcfc;
+    --md-sys-color-background: #fcfcfc;
+    --md-sys-color-shadow: #000000;
+}
+```
+
+- Bare role names such as `--primary`, `--on_primary`, and `--surfaceContainerHigh` work alongside the `--md-sys-color-` prefix. Keep each property and role unique within its scope.
+- Use `.light`, `.dark`, `.dark-oled`, `.amoled`, or an equivalent `[data-theme="…"]` selector for mode-specific variables. A `:root` inside `@media (prefers-color-scheme: light)` or `@media (prefers-color-scheme: dark)` also works. Mode-specific declarations override the shared `:root` role values. Each resolved palette must have all required roles.
+- Use hex, RGB, HSL, or OKLCH colors and compose them with `var()`, `light-dark()`, and `color-mix()`. A shared role that uses `light-dark()` can supply both standard modes. Role colors must resolve to opaque values. Imports use a single local stylesheet and the selectors listed above.
+- From the CLI, use `pnpm themes:generate --import ./palette.css --appearance light --out ./custom-themes`. Omit `--appearance` to export the declared standard modes from a multi-mode file. Use `--appearance dark-oled` or `--oled` to select an OLED palette.
 
 ### Manual Customization
 

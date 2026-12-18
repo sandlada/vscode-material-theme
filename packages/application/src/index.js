@@ -6,6 +6,7 @@
 /** @typedef {import('./ports/outbound/theme-importer-port.js').ThemeImporterPort} ThemeImporterPort */
 /** @typedef {import('./ports/outbound/theme-importer-port.js').ThemeTokenPatches} ThemeTokenPatches */
 /** @typedef {import('./ports/outbound/theme-importer-port.js').ImportedThemeData} ImportedThemeData */
+/** @typedef {import('./ports/outbound/theme-importer-port.js').ImportAppearance} ImportAppearance */
 
 export {
     assertColorSchemeGeneratorPort

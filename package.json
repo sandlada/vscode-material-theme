@@ -57,7 +57,7 @@
       },
       {
         "command": "md3Theme.importTheme",
-        "title": "MD3 Theme: Import External Theme (Matugen / JSON / XML)"
+        "title": "MD3 Theme: Import External Theme (Matugen / JSON / XML / CSS)"
       },
       {
         "command": "md3Theme.exportTheme",

@@ -1,5 +1,5 @@
 import {
-    createColorScheme,
+    validateRoleMap,
     DEFAULT_TOKEN_CATALOG,
     DomainValidationError
 } from '@md3-theme/domain';
@@ -14,6 +14,21 @@ import {
     buildAppearanceDocument,
     slugifyThemeName
 } from '../shared/theme-pipeline.js';
+
+/**
+ * @typedef {import('../../ports/outbound/theme-importer-port.js').ImportAppearance} ImportAppearance
+ * @typedef {{ rawContent: unknown, importerId?: string }} ImportSource
+ * @typedef {ImportSource & { options?: {
+ *   variant?: string,
+ *   contrast?: 'default' | 'high' | 'reduced',
+ *   appearances?: readonly ImportAppearance[],
+ *   singleAppearance?: ImportAppearance,
+ *   roleOverrides?: import('../../ports/outbound/theme-importer-port.js').ThemeTokenPatches,
+ *   allowContrastWarnings?: boolean,
+ *   shouldApply?: () => boolean,
+ *   stemPrefix?: string
+ * } & Record<string, unknown> }} ImportRequest
+ */
 
 /**
  * Create the ImportTheme use case.
@@ -40,51 +55,36 @@ export function createImportThemeUseCase({
     assertPaletteBankPort(paletteBank);
     assertThemeSinkPort(themeSink);
 
-    /**
-     * Select a matching importer, normalize the imported scheme, run domain guards,
-     * build ThemeDocuments, and emit them to the ThemeSinkPort.
-     *
-     * @param {{
-     *   rawContent: unknown,
-     *   importerId?: string,
-     *   options?: {
-     *     variant?: string,
-     *     contrast?: 'default' | 'high' | 'reduced',
-     *     appearances?: readonly ('light' | 'dark' | 'dark-oled')[],
-     *     roleOverrides?: import('../../ports/outbound/theme-importer-port.js').ThemeTokenPatches,
-     *     allowContrastWarnings?: boolean,
-     *     shouldApply?: () => boolean,
-     *     stemPrefix?: string
-     *   } & Record<string, unknown>
-     * }} input
-     */
-    async function execute(input) {
+    /** @param {ImportSource} input */
+    async function selectImporter(input) {
         if (!input || typeof input !== 'object') {
             throw new DomainValidationError('importTheme requires an input object');
         }
-        const { rawContent, importerId, options = {} } = input;
+        const { rawContent, importerId } = input;
+        if (importerId !== undefined) {
+            const selected = importers.find((item) => item.id === importerId);
+            if (selected) return selected;
+            throw new DomainValidationError(`unknown theme importer '${importerId}'`);
+        }
+        for (const candidate of importers) {
+            if (await candidate.supports(rawContent)) return candidate;
+        }
+        throw new DomainValidationError('no registered ThemeImporterPort supports the provided input');
+    }
+
+    /** @param {ImportSource} input */
+    async function inspect(input) {
+        const importer = await selectImporter(input);
+        return importer.inspect?.(input.rawContent);
+    }
+
+    /** @param {ImportRequest} input */
+    async function validate(input) {
+        const selectedImporter = await selectImporter(input);
+        const { rawContent, options = {} } = input;
         if (!options || typeof options !== 'object' || Array.isArray(options)) {
             throw new DomainValidationError('importTheme options must be an object');
         }
-
-        let selectedImporter;
-        if (importerId !== undefined) {
-            selectedImporter = importers.find((item) => item.id === importerId);
-            if (!selectedImporter) {
-                throw new DomainValidationError(`unknown theme importer '${importerId}'`);
-            }
-        } else {
-            for (const candidate of importers) {
-                if (await candidate.supports(rawContent)) {
-                    selectedImporter = candidate;
-                    break;
-                }
-            }
-            if (!selectedImporter) {
-                throw new DomainValidationError('no registered ThemeImporterPort supports the provided input');
-            }
-        }
-
         const imported = await selectedImporter.importTheme(rawContent, options);
         if (!imported || typeof imported !== 'object') {
             throw new DomainValidationError(`importer '${selectedImporter.id}' returned invalid theme data`);
@@ -96,16 +96,22 @@ export function createImportThemeUseCase({
             throw new DomainValidationError(`importer '${selectedImporter.id}' must return appearances`);
         }
 
-        const scheme = createColorScheme({
-            light: imported.appearances.light,
-            dark: imported.appearances.dark,
-            ...(imported.sourceMeta !== undefined ? { palettes: imported.sourceMeta } : {})
-        });
-
-        const { variant = 'TonalSpot', contrast = 'default', appearances = ['light', 'dark'] } = options;
+        const { variant = 'TonalSpot', contrast = 'default', appearances } = options;
         assertSupportedVariant(variant);
         const profile = assertContrastProfile(contrast);
-        const targetAppearances = assertAppearances(appearances);
+        /** @type {readonly ImportAppearance[]} */
+        const standardModes = ['light', 'dark'];
+        /** @type {readonly ImportAppearance[]} */
+        const knownModes = [...standardModes, 'dark-oled'];
+        const availableModes = knownModes.filter((mode) => Object.hasOwn(imported.appearances, mode));
+        const requiredModes = selectedImporter.inspect ? availableModes : [...standardModes, ...availableModes.filter((mode) => mode === 'dark-oled')];
+        const roleMaps = Object.fromEntries(requiredModes.map((mode) => [mode, validateRoleMap(imported.appearances[mode], mode)]));
+        const targetAppearances = assertAppearances(appearances === undefined
+            ? (selectedImporter.inspect ? availableModes : standardModes)
+            : appearances);
+        for (const mode of targetAppearances) {
+            if (!Object.hasOwn(roleMaps, mode)) throw new DomainValidationError(`Imported theme has no ${mode} appearance`);
+        }
         const allowContrastWarnings = options.allowContrastWarnings === undefined ? false : options.allowContrastWarnings;
         const stemPrefix = options.stemPrefix ? slugifyThemeName(options.stemPrefix) : slugifyThemeName(imported.name);
 
@@ -119,17 +125,7 @@ export function createImportThemeUseCase({
 
         for (const appearance of targetAppearances) {
             const meta = APPEARANCE_META[appearance];
-            let schemeAppearance;
-            if (appearance === 'dark-oled') {
-                if (!imported.appearances['dark-oled']) throw new DomainValidationError('Imported theme has no dark-oled appearance');
-                const oledScheme = createColorScheme({
-                    light: imported.appearances.light,
-                    dark: imported.appearances['dark-oled']
-                });
-                schemeAppearance = oledScheme.forAppearance('dark');
-            } else {
-                schemeAppearance = scheme.forAppearance(meta.schemeKey);
-            }
+            const schemeAppearance = roleMaps[appearance];
 
             const stem = `${stemPrefix}-${appearance}${profile.slug}`;
             const fileName = `${stem}-color-theme.json`;
@@ -163,11 +159,6 @@ export function createImportThemeUseCase({
             themes.push(payload);
         }
 
-        for (const theme of themes) {
-            if (shouldApply && !shouldApply()) throw new DomainValidationError('Theme application was superseded');
-            await themeSink.writeTheme(theme, shouldApply);
-        }
-
         return {
             importerId: selectedImporter.id,
             name: imported.name,
@@ -177,5 +168,16 @@ export function createImportThemeUseCase({
         };
     }
 
-    return Object.freeze({ execute });
+    /** @param {ImportRequest} input */
+    async function execute(input) {
+        const result = await validate(input);
+        const shouldApply = input.options?.shouldApply;
+        for (const theme of result.themes) {
+            if (shouldApply && !shouldApply()) throw new DomainValidationError('Theme application was superseded');
+            await themeSink.writeTheme(theme, shouldApply);
+        }
+        return result;
+    }
+
+    return Object.freeze({ execute, inspect, validate });
 }

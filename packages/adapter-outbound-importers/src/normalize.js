@@ -25,6 +25,12 @@ export function isKnownAppearanceRole(role) {
 
 const requiredRoles = new Set([...workbenchRoles].filter((role) => role !== 'surfaceBright'));
 
+/** @param {(role: string) => boolean} hasRole @param {boolean} light @returns {string[]} */
+export function missingAppearanceRoles(hasRole, light) {
+    const expected = light ? [...requiredRoles, 'surfaceBright'] : [...requiredRoles];
+    return expected.filter((role) => !hasRole(role));
+}
+
 /**
  * Convert a snake_case or kebab-case role key to camelCase while preserving
  * keys that are already camelCase.
@@ -148,8 +154,7 @@ export function normalizeAppearanceRoles(rawRoles, contextLabel, light = false) 
         if (argb >>> 24 !== 255) throw new InvalidTokenError(contextLabel + '.' + role + ' requires an opaque color');
         resolved[role] = argb;
     }
-    const expected = light ? [...requiredRoles, 'surfaceBright'] : [...requiredRoles];
-    const missing = expected.filter((role) => !Object.hasOwn(resolved, role));
+    const missing = missingAppearanceRoles((role) => Object.hasOwn(resolved, role), light);
     if (missing.length) throw new DomainValidationError(contextLabel + ': missing required core MD3 roles: ' + missing.join(', '));
     return resolved;
 }

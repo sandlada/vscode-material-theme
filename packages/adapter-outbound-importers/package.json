@@ -3,13 +3,16 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "description": "Outbound theme importer adapters (Matugen JSON, Generic JSON, Android/MD3 XML) for Material Design 3 VSCode themes.",
+  "description": "Outbound theme importer adapters (Matugen JSON, Generic JSON, Android/MD3 XML, and CSS) for Material Design 3 VSCode themes.",
   "license": "MIT",
   "exports": {
     ".": "./src/index.js"
   },
   "dependencies": {
+    "@asamuzakjp/css-color": "3.2.0",
     "@md3-theme/application": "workspace:*",
-    "@md3-theme/domain": "workspace:*"
+    "@md3-theme/domain": "workspace:*",
+    "postcss": "8.5.35",
+    "postcss-value-parser": "4.2.0"
   }
 }

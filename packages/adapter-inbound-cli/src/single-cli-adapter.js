@@ -37,6 +37,12 @@ export function parseSingleCliArgs(argv) {
         else if (flag === '--out') raw.outDir = value;
         else if (flag === '--contrast') raw.contrast = value;
         else if (flag === '--spec') raw.specVersion = value;
+        else if (flag === '--appearance') {
+            if (raw.appearance !== undefined || !['light', 'dark', 'dark-oled'].includes(value)) {
+                throw new Error('--appearance requires one of light, dark, or dark-oled');
+            }
+            raw.appearance = value;
+        }
         else if (flag === '--matugen') {
             if (raw.importPath !== undefined) {
                 throw new Error('--matugen and --import are mutually exclusive');
@@ -59,6 +65,10 @@ export function parseSingleCliArgs(argv) {
     if (!raw.outDir) {
         throw new Error('--out is required');
     }
+    const cssImport = raw.importerId === undefined && /\.css$/i.test(raw.importPath ?? '');
+    if (raw.appearance !== undefined && (!cssImport || raw.oled)) {
+        throw new Error('--appearance requires --import with a CSS file and cannot be combined with --oled');
+    }
 
     const appearances = raw.oled ? ['dark-oled'] : ['light', 'dark'];
 
@@ -70,7 +80,8 @@ export function parseSingleCliArgs(argv) {
             mode: 'import',
             outDir: raw.outDir,
             importPath: raw.importPath,
-            importerId: raw.importerId,
+            importerId: cssImport ? 'css-theme' : raw.importerId,
+            ...(raw.appearance !== undefined ? { appearance: raw.appearance } : {}),
             variant: raw.variant,
             contrast: raw.contrast,
             appearances,
@@ -105,7 +116,7 @@ export function parseSingleCliArgs(argv) {
  *
  * @param {{
  *   generateTheme: { execute: (input: any) => Promise<any> },
- *   importTheme: { execute: (input: any) => Promise<any> },
+ *   importTheme: Pick<ReturnType<typeof import('@md3-theme/application').createImportThemeUseCase>, 'inspect' | 'execute'>,
  *   readTextFile: (filePath: string) => Promise<string>
  * }} deps
  */
@@ -129,13 +140,29 @@ export function createSingleCliAdapter({ generateTheme, importTheme, readTextFil
 
         if (parsed.mode === 'import') {
             const rawContent = await readTextFile(parsed.importPath);
-            return importTheme.execute({
+            const source = {
                 rawContent,
-                ...(parsed.importerId !== undefined ? { importerId: parsed.importerId } : {}),
+                ...(parsed.importerId !== undefined ? { importerId: parsed.importerId } : {})
+            };
+            let appearances = parsed.appearances;
+            let singleAppearance;
+            if (parsed.importerId === 'css-theme') {
+                const css = await importTheme.inspect(source);
+                const selected = parsed.oled ? 'dark-oled' : parsed.appearance;
+                if (css.needsAppearance) {
+                    if (!selected) throw new Error('Single-palette CSS requires --appearance light, dark, or dark-oled');
+                    singleAppearance = selected;
+                }
+                const standard = css.appearances.filter((mode) => mode !== 'dark-oled');
+                appearances = selected ? [selected] : (standard.length ? standard : css.appearances);
+            }
+            return importTheme.execute({
+                ...source,
                 options: {
                     ...(parsed.variant !== undefined ? { variant: parsed.variant } : {}),
                     contrast: parsed.contrast,
-                    appearances: parsed.appearances,
+                    appearances,
+                    ...(singleAppearance ? { singleAppearance } : {}),
                     allowContrastWarnings: parsed.allowContrastWarnings
                 }
             });
