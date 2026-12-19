@@ -476,6 +476,9 @@ describe('adapter-inbound-vscode (registerVscodeCommands)', () => {
                 }))
             },
             importTheme: { execute: vi.fn() },
+            exportTheme: {
+                execute: vi.fn(async ({ document, target }) => createVscodeThemeSink({ vscodeApi, context }).exportTheme(document, target))
+            },
             resetCustomTheme: { execute: vi.fn(async () => ({ reset: true })) }
         };
 
@@ -530,6 +533,9 @@ describe('adapter-inbound-vscode (registerVscodeCommands)', () => {
         const useCases = {
             generateTheme: { execute: vi.fn() },
             importTheme: { execute: vi.fn() },
+            exportTheme: {
+                execute: vi.fn(async ({ document, target }) => createVscodeThemeSink({ vscodeApi, context }).exportTheme(document, target))
+            },
             resetCustomTheme: { execute: vi.fn(async () => ({ reset: true })) }
         };
 
@@ -621,6 +627,9 @@ describe('adapter-inbound-vscode (registerVscodeCommands)', () => {
                 }))
             },
             importTheme: { execute: vi.fn() },
+            exportTheme: {
+                execute: vi.fn(async ({ document, target }) => createVscodeThemeSink({ vscodeApi, context }).exportTheme(document, target))
+            },
             resetCustomTheme: { execute: vi.fn(async () => ({ reset: true })) }
         };
 

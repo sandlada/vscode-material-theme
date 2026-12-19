@@ -14,7 +14,7 @@ import {
     assertSupportedVariant,
     buildAppearanceDocument,
     normalizeGeneratedThemeName
-} from '../shared/theme-pipeline.js';
+} from '../shared/theme-pipeline/index.js';
 
 /**
  * Create the GenerateTheme use case.

@@ -5,7 +5,7 @@ import {
     resolveThemeName,
     tryParseJsonObject,
     validateTokenPatches
-} from './normalize.js';
+} from './normalize/index.js';
 
 const IMPORTER_ID = 'generic-json';
 

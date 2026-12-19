@@ -1,5 +1,4 @@
-import { DomainValidationError, SchemaDriftError } from '../errors/domain-errors.js';
-import { DEFAULT_TOKEN_CATALOG } from './token-catalog.js';
+import { DomainValidationError } from '../errors/index.js';
 
 /**
  * M3 -> VSCode color-theme mapping (SSOT, v1).
@@ -18,7 +17,7 @@ import { DEFAULT_TOKEN_CATALOG } from './token-catalog.js';
  */
 
 /** Appearance- and contrast-neutral workbench entries. */
-export const VSCODE_COLOR_BASE = Object.freeze({
+const VSCODE_COLOR_BASE = Object.freeze({
     // Base chrome + text
     focusBorder: 'primary',
     foreground: 'onSurface',
@@ -213,7 +212,7 @@ export const VSCODE_COLOR_BASE = Object.freeze({
 });
 
 /** Light-mode top-level popup layer. */
-export const VSCODE_COLOR_LIGHT_POPUP = Object.freeze({
+const VSCODE_COLOR_LIGHT_POPUP = Object.freeze({
     'dropdown.listBackground': 'surfaceBright',
     'menu.background': 'surfaceBright',
     'quickInput.background': 'surface',
@@ -223,7 +222,7 @@ export const VSCODE_COLOR_LIGHT_POPUP = Object.freeze({
 });
 
 /** Dark-mode top-level popup layer. */
-export const VSCODE_COLOR_DARK_POPUP = Object.freeze({
+const VSCODE_COLOR_DARK_POPUP = Object.freeze({
     'dropdown.listBackground': 'surfaceContainer',
     'menu.background': 'surfaceContainer',
     'quickInput.background': 'surface',
@@ -233,7 +232,7 @@ export const VSCODE_COLOR_DARK_POPUP = Object.freeze({
 });
 
 /** Translucent washes + drop feedback. */
-export const VSCODE_COLOR_WASH = Object.freeze({
+const VSCODE_COLOR_WASH = Object.freeze({
     'editor.findMatchBackground': { role: 'primary', alpha: '66' },
     'editor.findMatchHighlightBackground': { role: 'secondaryContainer', alpha: '66' },
     'editor.hoverHighlightBackground': { role: 'secondaryContainer', alpha: '66' },
@@ -243,7 +242,7 @@ export const VSCODE_COLOR_WASH = Object.freeze({
 });
 
 /** Standard-contrast light-only diff washes. */
-export const VSCODE_COLOR_LIGHT_STD = Object.freeze({
+const VSCODE_COLOR_LIGHT_STD = Object.freeze({
     'diffEditor.insertedTextBackground': { palette: 'green', tier: 'wash', alpha: '99' },
     'diffEditor.removedTextBackground': { palette: 'red', tier: 'wash', alpha: '99' },
     'diffEditor.insertedLineBackground': { palette: 'green', tier: 'wash', alpha: '66' },
@@ -251,7 +250,7 @@ export const VSCODE_COLOR_LIGHT_STD = Object.freeze({
 });
 
 /** Standard-contrast dark-only diff washes. */
-export const VSCODE_COLOR_DARK_STD = Object.freeze({
+const VSCODE_COLOR_DARK_STD = Object.freeze({
     'diffEditor.insertedTextBackground': { palette: 'green', tier: 'wash', alpha: '99' },
     'diffEditor.removedTextBackground': { palette: 'red', tier: 'wash', alpha: '99' },
     'diffEditor.insertedLineBackground': { palette: 'green', tier: 'wash', alpha: '66' },
@@ -259,20 +258,20 @@ export const VSCODE_COLOR_DARK_STD = Object.freeze({
 });
 
 /** Reduced-only entries. */
-export const VSCODE_COLOR_REDUCED = Object.freeze({
+const VSCODE_COLOR_REDUCED = Object.freeze({
     'editorLineNumber.foreground': 'onSurfaceVariant'
 });
 
 /** Base line-number color. */
-export const VSCODE_COLOR_LINE_NUMBER_BASE = Object.freeze({
+const VSCODE_COLOR_LINE_NUMBER_BASE = Object.freeze({
     'editorLineNumber.foreground': 'outline'
 });
 
 /** Monochrome-only entries. */
-export const VSCODE_COLOR_MONOCHROME = Object.freeze({});
+const VSCODE_COLOR_MONOCHROME = Object.freeze({});
 
 /** High-contrast entries. */
-export const VSCODE_COLOR_HIGH = Object.freeze({
+const VSCODE_COLOR_HIGH = Object.freeze({
     'diffEditor.insertedTextBackground': { palette: 'green', tier: 'wash', alpha: '99' },
     'diffEditor.removedTextBackground': { palette: 'red', tier: 'wash', alpha: '99' },
     'diffEditor.insertedLineBackground': { palette: 'green', tier: 'wash', alpha: '66' },
@@ -280,7 +279,7 @@ export const VSCODE_COLOR_HIGH = Object.freeze({
 });
 
 /** Token rule -> M3 role at standard contrast. */
-export const VSCODE_TOKEN_BASE = Object.freeze({
+const VSCODE_TOKEN_BASE = Object.freeze({
     comment: 'outline',
     string: 'tertiary',
     value: 'tertiary',
@@ -310,25 +309,25 @@ export const VSCODE_TOKEN_BASE = Object.freeze({
 });
 
 /** Reduced-only token entries. */
-export const VSCODE_TOKEN_REDUCED = Object.freeze({
+const VSCODE_TOKEN_REDUCED = Object.freeze({
     comment: 'onSurfaceVariant',
     markdownQuote: 'onSurfaceVariant'
 });
 
 /** High-contrast token entries. */
-export const VSCODE_TOKEN_HIGH = Object.freeze({
+const VSCODE_TOKEN_HIGH = Object.freeze({
     string: 'primaryContainer',
     number: 'secondary',
     type: 'primary'
 });
 
 /** Monochrome-only token entries. */
-export const VSCODE_TOKEN_MONOCHROME = Object.freeze({
+const VSCODE_TOKEN_MONOCHROME = Object.freeze({
     type: 'secondary'
 });
 
 /** Per-(variant, appearance) `property` overrides. */
-export const VSCODE_TOKEN_PROPERTY_TWEAKS = Object.freeze({
+const VSCODE_TOKEN_PROPERTY_TWEAKS = Object.freeze({
     'Monochrome:light': { property: 'secondary' },
     'Neutral:dark': { property: 'secondary' },
     'Neutral:light': { property: 'onSurfaceVariant' },
@@ -411,19 +410,3 @@ export function resolveVscodeMapping(appearance, contrastGroup, variantName, pat
     });
 }
 
-/**
- * Assert that a resolved mapping's `colors` keys match a token catalog's `colorKeys` exactly.
- * @param {{ colors: Record<string, unknown> }} mapping
- * @param {import('./token-catalog.js').TokenCatalog} [catalog]
- * @param {string} [label]
- */
-export function assertMappingMatchesCatalog(mapping, catalog = DEFAULT_TOKEN_CATALOG, label = 'mapping') {
-    const missing = catalog.colorKeys.filter((k) => !(k in mapping.colors));
-    const extra = Object.keys(mapping.colors).filter((k) => !catalog.isColorKey(k));
-    if (missing.length > 0 || extra.length > 0) {
-        throw new SchemaDriftError(
-            `${label} schema drift (colors missing: ${missing.join(',') || 'none'}; extra: ${extra.join(',') || 'none'})`,
-            { missing, extra }
-        );
-    }
-}

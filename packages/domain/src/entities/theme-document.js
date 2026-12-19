@@ -1,7 +1,7 @@
-import { DomainValidationError, InvalidTokenError } from '../errors/domain-errors.js';
-import { formatHex } from '../primitives/color-math.js';
-import { DEFAULT_TOKEN_CATALOG } from './token-catalog.js';
-import { assertMappingMatchesCatalog } from './token-mapping.js';
+import { DomainValidationError, InvalidTokenError } from '../errors/index.js';
+import { formatHex } from '../primitives/color-math/index.js';
+import { DEFAULT_TOKEN_CATALOG } from './default-token-catalog.js';
+import { assertMappingMatchesCatalog } from './assert-mapping-matches-catalog.js';
 
 /**
  * Resolve one mapping value to a static hex string (`#rrggbb` or `#rrggbbaa`).

@@ -7,7 +7,7 @@ import {
     resolveThemeName,
     toCamelRole,
     tryParseJsonObject
-} from './normalize.js';
+} from './normalize/index.js';
 
 const IMPORTER_ID = 'matugen-json';
 const APPEARANCE_KEYS = new Set(['light', 'dark', 'amoled']);

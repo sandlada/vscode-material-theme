@@ -13,7 +13,7 @@ import {
     assertSupportedVariant,
     buildAppearanceDocument,
     slugifyThemeName
-} from '../shared/theme-pipeline.js';
+} from '../shared/theme-pipeline/index.js';
 
 /**
  * @typedef {import('../../ports/outbound/theme-importer-port.js').ImportAppearance} ImportAppearance

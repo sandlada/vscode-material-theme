@@ -1,5 +1,5 @@
 import { formatHex, InvalidTokenError } from '@md3-theme/domain';
-import { parseColorToArgb } from './normalize.js';
+import { parseColorToArgb } from './normalize/index.js';
 
 const HSL = /^(hsl|hsla)\(\s*([+-]?\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)%\s*,\s*(\d+(?:\.\d+)?)%\s*(?:,\s*((?:\d+(?:\.\d+)?|\.\d+)%?)\s*)?\)$/i;
 

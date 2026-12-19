@@ -17,7 +17,6 @@ node_modules/
 docs/
 AGENTS.md
 RULE.md
-monaco-workbench.css
 !themes/
 dist/**
 !dist/extension.cjs

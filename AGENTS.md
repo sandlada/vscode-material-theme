@@ -10,6 +10,7 @@
   - `packages/adapter-outbound-*`: depends ONLY on `@md3-theme/application` and `@md3-theme/domain` (e.g. `adapter-outbound-mcu`, `adapter-outbound-fs`, `adapter-outbound-importers`, `adapter-outbound-vscode`). No cross-adapter dependencies.
   - `packages/host-*`: composition root (`host-vscode`) wiring adapters and use cases with zero business logic; never depended on by any other package.
   - Enforced automatically by `tests/architecture/layer-boundaries.test.js`.
+- **One Public Export Per File**: Every non-barrel source file (`packages/*/src/**/*.{js,mjs}`, excluding `index.js` barrels and VSCode's required `extension.js`) exports at most one public object or function. Enforced automatically by `tests/architecture/layer-boundaries.test.js`.
 - **Fail-Fast & Zero Fallbacks**: Abort immediately with explicit domain errors (`DomainValidationError`, `SchemaDriftError`, `ContrastViolationError`, `InvalidTokenError`) on schema drift, unknown roles, contrast violations, or malformed inputs. Never ship an unreadable theme or silently fall back.
 - **Testing (Vitest `node`)**: All unit, contract, characterization, and architecture boundary tests live under `tests/` and run in Vitest's `node` environment (`pnpm test` / `.\node_modules\.bin\vitest run`).
 - **Workspace & Commits**: Use `pnpm` workspaces (`pnpm-workspace.yaml`), MIT License (`Kai-Orion & Sandlada`), and Conventional Commits (`feat(...)`, `fix(...)`, `refactor(...)`, `docs(...)`, `test(...)`, `chore(...)`).
@@ -183,14 +184,16 @@ OpenCode one-file-two-appearances rule cannot carry over:
 | Package / Path | Layer | Responsibility |
 |---|---|---|
 | `packages/domain` (`@md3-theme/domain`) | Domain | Pure color math, token catalog (`190` colors + `26` TextMate rules + `4` semantic tokens), mapping, syntax/semantic policies, contrast/slider/wash guards, `buildThemeDocument`, domain errors |
-| `packages/application` (`@md3-theme/application`) | Application | Outbound port contracts (`ColorSchemeGeneratorPort`, `PaletteBankPort`, `ThemeImporterPort`, `ThemeSinkPort`) + use cases (`generate-theme`, `import-theme`, `generate-matrix`, `reset-custom-theme`) |
+| `packages/application` (`@md3-theme/application`) | Application | Outbound port contracts (`ColorSchemeGeneratorPort`, `PaletteBankPort`, `ThemeImporterPort`, `ThemeSinkPort`) + use cases (`generate-theme`, `import-theme`, `export-theme`, `generate-matrix`, `reset-custom-theme`) |
+| `packages/adapter-inbound-cli` | Inbound Adapter | CLI argument parsers and adapters (`parseSingleCliArgs`, `createSingleCliAdapter`, `parseMatrixCliArgs`, `createMatrixCliAdapter`) |
 | `packages/adapter-outbound-mcu` | Outbound Adapter | `createMcuSchemeGenerator()`, `createMcuPaletteBank()` wrapping `@sandlada/mcu-helper` & `@material/material-color-utilities` |
 | `packages/adapter-outbound-fs` | Outbound Adapter | `createFsThemeSink()` writing `*-color-theme.json` files and updating `package.json` `contributes.themes` |
-| `packages/adapter-outbound-importers` | Outbound Adapter | `createMatugenJsonImporter()`, `createGenericJsonImporter()`, `createXmlThemeImporter()`, `createDefaultImporters()` |
-| `packages/adapter-outbound-vscode` | Outbound Adapter | `createVscodeThemeSink()` persisting custom themes to `globalStorageUri` and applying `workbench.colorCustomizations` / `editor.tokenColorCustomizations` |
-| `packages/adapter-inbound-vscode` | Inbound Adapter | `registerVscodeCommands()` for `md3Theme.generateTheme`, `md3Theme.importTheme`, and `md3Theme.resetCustomTheme` |
+| `packages/adapter-outbound-importers` | Outbound Adapter | `createMatugenJsonImporter()`, `createGenericJsonImporter()`, `createXmlThemeImporter()`, `createCssThemeImporter()`, `createDefaultImporters()` |
+| `packages/adapter-outbound-vscode` | Outbound Adapter | `createVscodeThemeSink()` persisting custom themes to `globalStorageUri`, exporting theme JSON, and applying/restoring scoped customizations |
+| `packages/adapter-inbound-vscode` | Inbound Adapter | `registerVscodeCommands()` for `md3Theme.generateTheme`, `md3Theme.importTheme`, `md3Theme.exportTheme`, and `md3Theme.resetCustomTheme` |
+| `packages/host-cli` | Host | Pure CLI composition roots (`generate-single.mjs`, `generate-matrix.mjs`) |
 | `packages/host-vscode` | Host | Pure VSCode extension composition root (`activate`, `deactivate`) |
-| `tests/architecture/layer-boundaries.test.js` | Tests | Enforces dependency rules, forbids relative package escapes, and forbids I/O/VSCode/MCU imports in `domain` and `application` |
+| `tests/architecture/layer-boundaries.test.js` | Tests | Enforces dependency rules, forbids relative package escapes, forbids I/O/VSCode/MCU imports in `domain` and `application`, forbids direct file writes in inbound adapters, enforces one export per non-barrel file, and verifies `themes/` ↔ `package.json` sync |
 | `tests/domain/`, `tests/application/`, `tests/contracts/`, `tests/characterization/` | Tests | Unit, port/adapter contract, and 291-theme characterization tests (Vitest `node`) |
 
 Dev commands:

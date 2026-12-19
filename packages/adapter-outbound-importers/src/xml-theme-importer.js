@@ -1,5 +1,5 @@
 import { DomainValidationError } from '@md3-theme/domain';
-import { normalizeAppearanceRoles, resolveThemeName } from './normalize.js';
+import { normalizeAppearanceRoles, resolveThemeName } from './normalize/index.js';
 import { parseXmlDocument } from './xml-parser.js';
 
 const IMPORTER_ID = 'xml-theme';

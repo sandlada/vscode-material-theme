@@ -1,6 +1,6 @@
 # 编程语言配色（RULE）
 
-规范性规则见 `AGENTS.md`、`packages/domain/src/primitives/syntax-policy.js` 与 `packages/domain/src/primitives/semantic-policy.js`；本文件只保留表格。
+规范性规则见 `AGENTS.md`、`packages/domain/src/primitives/syntax-policy/` 与 `packages/domain/src/primitives/semantic-policy/`；本文件只保留表格。
 
 ## Bank 参数
 
@@ -94,7 +94,7 @@ diff wash（`tier: 'wash'`，`diffEditor.*Background` 专用，不随 variant �
 
 - `editorOverviewRuler.*`（含 error/warning/info）＝ palette 色 + alpha `99`（对应 VSCode `hi(color, .6)`）；`editorGutter.*SecondaryBackground` 同样 `99`，其余 gutter / `gitDecoration.*` 不透明。
 - guard：text/muted 每个值对 `editor.background` / `sideBar.background` / `list.activeSelectionBackground` / `list.inactiveSelectionBackground` 都要达 floor（text 4.5、muted 3.0、reduced text 3.0）；wash 跳过不透明检查，改由生成器验 blend（`editor.foreground` + 26 syntax 在 `@66`/`@99` blend 上全过，inserted vs removed RGB 距离 ≥40），生成时 fail closed。
-- 已验证 `97 combos × 3 contrast × light/dark/dark-oled`（`bun scripts/probe-semantic-palettes.mjs`）：最坏 text 5.33、muted 3.28；wash blend 最差 fg 5.05、syntax text 5.19 / muted 3.61，最小红绿距离 62。
+- 已验证 `97 combos × 3 contrast × light/dark/dark-oled`（`pnpm probe`）：最坏 text 5.33、muted 3.28；wash blend 最差 fg 5.05、syntax text 5.19 / muted 3.61，最小红绿距离 62。
 
 ## 滚动条滑块（必须半透明）
 
@@ -113,11 +113,11 @@ diff wash（`tier: 'wash'`，`diffEditor.*Background` 专用，不随 variant �
 | 文件 | 职责 |
 |---|---|
 | `packages/adapter-outbound-mcu/src/mcu-palette-bank.js` | 全域 tonal bank（12 hues × 11 tones + neutral） |
-| `packages/domain/src/primitives/syntax-policy.js` | syntax 的 hue/tier + adaptive tone walk |
-| `packages/domain/src/primitives/semantic-policy.js` | 語義 palette + 凍結 tone + guard |
-| `packages/domain/src/entities/token-catalog.js` | 183 workbench IDs + 26 scopes + `fontStyle`（冻结） |
+| `packages/domain/src/primitives/syntax-policy/` | syntax 的 hue/tier + adaptive tone walk |
+| `packages/domain/src/primitives/semantic-policy/` | 語義 palette + 凍結 tone + guard |
+| `packages/domain/src/entities/token-catalog.js` | 190 workbench IDs + 26 scopes + `fontStyle`（冻结） |
 | `packages/domain/src/entities/token-mapping.js` | UI `colors`（role / `{role,alpha}` / `{palette,tier,alpha}`） |
-| `packages/domain/src/primitives/theme-guards.js` | UI/語法/語義/滑塊 guard |
+| `packages/domain/src/primitives/theme-guards/` | UI/語法/語義/滑塊 guard |
 | `packages/domain/src/entities/theme-document.js` | 组装 VSCode color-theme JSON |
 | `packages/application/` | 端口定义与生成/导入/矩阵/重置用例 |
 | `scripts/probe-syntax-palettes.mjs` | syntax 探针（只读） |

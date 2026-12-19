@@ -1,4 +1,4 @@
-import { InvalidTokenError } from '../errors/domain-errors.js';
+import { InvalidTokenError } from '../errors/index.js';
 
 /**
  * VSCode color-theme token catalog (SSOT, v1).
@@ -38,7 +38,7 @@ import { InvalidTokenError } from '../errors/domain-errors.js';
  */
 
 /** Base chrome + text (10). */
-export const VSCODE_BASE_KEYS = Object.freeze([
+const VSCODE_BASE_KEYS = Object.freeze([
     'focusBorder',
     'foreground',
     'disabledForeground',
@@ -52,7 +52,7 @@ export const VSCODE_BASE_KEYS = Object.freeze([
 ]);
 
 /** Buttons + checkboxes (10). */
-export const VSCODE_BUTTON_KEYS = Object.freeze([
+const VSCODE_BUTTON_KEYS = Object.freeze([
     'button.background',
     'button.foreground',
     'button.border',
@@ -66,7 +66,7 @@ export const VSCODE_BUTTON_KEYS = Object.freeze([
 ]);
 
 /** Dropdowns + inputs (8). */
-export const VSCODE_INPUT_KEYS = Object.freeze([
+const VSCODE_INPUT_KEYS = Object.freeze([
     'dropdown.background',
     'dropdown.border',
     'dropdown.foreground',
@@ -78,7 +78,7 @@ export const VSCODE_INPUT_KEYS = Object.freeze([
 ]);
 
 /** Scrollbar + badges + progress (6). */
-export const VSCODE_BADGE_KEYS = Object.freeze([
+const VSCODE_BADGE_KEYS = Object.freeze([
     'scrollbarSlider.background',
     'scrollbarSlider.hoverBackground',
     'scrollbarSlider.activeBackground',
@@ -88,7 +88,7 @@ export const VSCODE_BADGE_KEYS = Object.freeze([
 ]);
 
 /** Lists + trees (10). */
-export const VSCODE_LIST_KEYS = Object.freeze([
+const VSCODE_LIST_KEYS = Object.freeze([
     'list.activeSelectionBackground',
     'list.activeSelectionForeground',
     'list.inactiveSelectionBackground',
@@ -102,7 +102,7 @@ export const VSCODE_LIST_KEYS = Object.freeze([
 ]);
 
 /** Activity bar (10). */
-export const VSCODE_ACTIVITY_KEYS = Object.freeze([
+const VSCODE_ACTIVITY_KEYS = Object.freeze([
     'activityBar.background',
     'activityBar.foreground',
     'activityBar.inactiveForeground',
@@ -116,7 +116,7 @@ export const VSCODE_ACTIVITY_KEYS = Object.freeze([
 ]);
 
 /** Side bar (7). */
-export const VSCODE_SIDEBAR_KEYS = Object.freeze([
+const VSCODE_SIDEBAR_KEYS = Object.freeze([
     'sideBar.background',
     'sideBar.foreground',
     'sideBar.border',
@@ -127,7 +127,7 @@ export const VSCODE_SIDEBAR_KEYS = Object.freeze([
 ]);
 
 /** Editor groups + tabs (36). */
-export const VSCODE_TABS_KEYS = Object.freeze([
+const VSCODE_TABS_KEYS = Object.freeze([
     'editorGroup.border',
     'editorGroup.dropBackground',
     'editorGroupHeader.tabsBackground',
@@ -167,7 +167,7 @@ export const VSCODE_TABS_KEYS = Object.freeze([
 ]);
 
 /** Editor core and breadcrumbs (32). */
-export const VSCODE_EDITOR_KEYS = Object.freeze([
+const VSCODE_EDITOR_KEYS = Object.freeze([
     'editor.background',
     'editor.foreground',
     'editor.border',
@@ -203,7 +203,7 @@ export const VSCODE_EDITOR_KEYS = Object.freeze([
 ]);
 
 /** Overview ruler marks (6). */
-export const VSCODE_OVERVIEW_RULER_KEYS = Object.freeze([
+const VSCODE_OVERVIEW_RULER_KEYS = Object.freeze([
     'editorOverviewRuler.addedForeground',
     'editorOverviewRuler.modifiedForeground',
     'editorOverviewRuler.deletedForeground',
@@ -213,7 +213,7 @@ export const VSCODE_OVERVIEW_RULER_KEYS = Object.freeze([
 ]);
 
 /** Diff editor washes (4). */
-export const VSCODE_DIFF_KEYS = Object.freeze([
+const VSCODE_DIFF_KEYS = Object.freeze([
     'diffEditor.insertedTextBackground',
     'diffEditor.removedTextBackground',
     'diffEditor.insertedLineBackground',
@@ -221,7 +221,7 @@ export const VSCODE_DIFF_KEYS = Object.freeze([
 ]);
 
 /** Git decorations (10). */
-export const VSCODE_GIT_KEYS = Object.freeze([
+const VSCODE_GIT_KEYS = Object.freeze([
     'gitDecoration.addedResourceForeground',
     'gitDecoration.modifiedResourceForeground',
     'gitDecoration.deletedResourceForeground',
@@ -235,7 +235,7 @@ export const VSCODE_GIT_KEYS = Object.freeze([
 ]);
 
 /** Terminal (4). */
-export const VSCODE_TERMINAL_KEYS = Object.freeze([
+const VSCODE_TERMINAL_KEYS = Object.freeze([
     'terminal.background',
     'terminal.foreground',
     'terminalCursor.foreground',
@@ -243,7 +243,7 @@ export const VSCODE_TERMINAL_KEYS = Object.freeze([
 ]);
 
 /** Status bar + title bar (12). */
-export const VSCODE_STATUS_KEYS = Object.freeze([
+const VSCODE_STATUS_KEYS = Object.freeze([
     'statusBar.background',
     'statusBar.foreground',
     'statusBar.border',
@@ -259,7 +259,7 @@ export const VSCODE_STATUS_KEYS = Object.freeze([
 ]);
 
 /** Panel + panel tabs + quick input + notifications (14). */
-export const VSCODE_PANEL_KEYS = Object.freeze([
+const VSCODE_PANEL_KEYS = Object.freeze([
     'panel.background',
     'panel.border',
     'modernPanel.border',
@@ -277,7 +277,7 @@ export const VSCODE_PANEL_KEYS = Object.freeze([
 ]);
 
 /** Markdown text UI (5). */
-export const VSCODE_TEXT_KEYS = Object.freeze([
+const VSCODE_TEXT_KEYS = Object.freeze([
     'textLink.foreground',
     'textLink.activeForeground',
     'textBlockQuote.background',
@@ -286,7 +286,7 @@ export const VSCODE_TEXT_KEYS = Object.freeze([
 ]);
 
 /** Context/right-click menus (6). */
-export const VSCODE_MENU_KEYS = Object.freeze([
+const VSCODE_MENU_KEYS = Object.freeze([
     'menu.background',
     'menu.foreground',
     'menu.selectionBackground',
@@ -296,7 +296,7 @@ export const VSCODE_MENU_KEYS = Object.freeze([
 ]);
 
 /** All workbench color IDs every emitted file must fill (190). */
-export const VSCODE_COLOR_KEYS = Object.freeze([
+const VSCODE_COLOR_KEYS = Object.freeze([
     ...VSCODE_BASE_KEYS,
     ...VSCODE_BUTTON_KEYS,
     ...VSCODE_INPUT_KEYS,
@@ -317,7 +317,7 @@ export const VSCODE_COLOR_KEYS = Object.freeze([
 ]);
 
 /** TextMate token rules (26). */
-export const VSCODE_TOKEN_RULES = Object.freeze([
+const VSCODE_TOKEN_RULES = Object.freeze([
     Object.freeze({ key: 'comment', fontStyle: '', scopes: Object.freeze(['comment']) }),
     Object.freeze({ key: 'string', fontStyle: '', scopes: Object.freeze(['string', 'string.tag', 'string.value', 'meta.embedded.assembly', 'meta.preprocessor.string']) }),
     Object.freeze({ key: 'value', fontStyle: '', scopes: Object.freeze(['support.constant.property-value', 'support.constant.font-name', 'support.constant.media-type', 'support.constant.media', 'constant.other.color.rgb-value', 'constant.other.rgb-value', 'support.constant.color', 'punctuation.definition.group.regexp', 'punctuation.definition.group.assertion.regexp', 'punctuation.definition.character-class.regexp', 'punctuation.character.set.begin.regexp', 'punctuation.character.set.end.regexp', 'keyword.operator.negation.regexp', 'support.other.parenthesis.regexp']) }),
@@ -362,10 +362,10 @@ export const VSCODE_TOKEN_RULES = Object.freeze([
 ]);
 
 /** Token rule keys in schema order. */
-export const VSCODE_TOKEN_RULE_KEYS = Object.freeze(VSCODE_TOKEN_RULES.map((r) => r.key));
+const VSCODE_TOKEN_RULE_KEYS = Object.freeze(VSCODE_TOKEN_RULES.map((r) => r.key));
 
 /** Semantic tokens (4). */
-export const VSCODE_SEMANTIC_KEYS = Object.freeze([
+const VSCODE_SEMANTIC_KEYS = Object.freeze([
     'newOperator',
     'stringLiteral',
     'customLiteral',
@@ -373,17 +373,17 @@ export const VSCODE_SEMANTIC_KEYS = Object.freeze([
 ]);
 
 /** @param {string} key @returns {key is VscodeColorKey} */
-export function isVscodeColorKey(key) {
+function isVscodeColorKey(key) {
     return VSCODE_COLOR_KEYS.includes(key);
 }
 
 /** @param {string} key @returns {key is VscodeTokenRuleKey} */
-export function isVscodeTokenRule(key) {
+function isVscodeTokenRule(key) {
     return VSCODE_TOKEN_RULE_KEYS.includes(key);
 }
 
 /** @param {string} key @returns {key is VscodeSemanticKey} */
-export function isVscodeSemanticToken(key) {
+function isVscodeSemanticToken(key) {
     return VSCODE_SEMANTIC_KEYS.includes(key);
 }
 
@@ -539,5 +539,3 @@ export function createTokenCatalog(patches = {}) {
     });
 }
 
-/** Default SSOT token catalog (190 workbench colors, 26 TextMate rules, 4 semantic keys). */
-export const DEFAULT_TOKEN_CATALOG = createTokenCatalog();

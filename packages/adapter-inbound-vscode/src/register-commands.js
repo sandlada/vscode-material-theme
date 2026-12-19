@@ -1,4 +1,9 @@
-import { normalizeGeneratedThemeName, normalizeRoleOverrides } from '@md3-theme/application';
+import { normalizeGeneratedThemeName } from '@md3-theme/application';
+import { createSessionController } from './create-session-controller.js';
+import { parseBuiltinMd3ThemeName } from './parse-builtin-md3-theme-name.js';
+import { readAllowContrastWarnings } from './read-allow-contrast-warnings.js';
+import { readRoleOverrides } from './read-role-overrides.js';
+import { resolveTargetAppearance } from './resolve-target-appearance.js';
 
 /** @typedef {import('@md3-theme/application').ThemeSinkWritePayload} ThemePayload */
 /** @typedef {{ themes?: ThemePayload[], warnings?: string[], name?: string }} ThemeResult */
@@ -6,10 +11,7 @@ import { normalizeGeneratedThemeName, normalizeRoleOverrides } from '@md3-theme/
 /** @typedef {import('@md3-theme/application').ImportAppearance} ImportAppearance */
 /** @typedef {{ appearances: readonly ImportAppearance[], singleAppearance?: ImportAppearance }} CssImport */
 /** @typedef {({ kind: 'generated', params: GenerationParams, appearance?: ImportAppearance, darkAppearance?: 'dark' | 'dark-oled' } | { kind: 'imported', rawContent: string, css?: CssImport }) & { lastTheme?: ThemePayload }} ThemeSession */
-
 /** @typedef {{ action: 'reset' } | { action: 'save', session: ThemeSession }} PendingSessionChange */
-const PENDING_SESSION_KEY = 'md3Theme.pendingSessionChange';
-export const ACTIVE_SESSION_STATE_KEY = 'md3Theme.activeSession';
 
 const VARIANTS = [
     'Monochrome',
@@ -45,87 +47,6 @@ function pickValue(picked) {
 }
 
 /**
- * Determine whether the active VSCode theme kind is light.
- * @param {typeof import('vscode')} vscodeApi
- * @returns {boolean}
- */
-function isLightThemeKind(vscodeApi) {
-    const kind = vscodeApi?.window?.activeColorTheme?.kind;
-    if (typeof kind !== 'number') {
-        return false;
-    }
-    const kindEnum = vscodeApi.ColorThemeKind ?? {};
-    return kind === (kindEnum.Light ?? 1) || kind === (kindEnum.HighContrastLight ?? 4);
-}
-
-/**
- * Resolve the MD3 appearance, preserving a custom session's light/dark mode during previews.
- * @param {typeof import('vscode')} vscodeApi
- * @param {'light' | 'dark' | 'dark-oled'} [sessionAppearance]
- * @returns {'light' | 'dark' | 'dark-oled'}
- */
-export function resolveTargetAppearance(vscodeApi, sessionAppearance) {
-    const light = sessionAppearance === undefined ? isLightThemeKind(vscodeApi) : sessionAppearance === 'light';
-    if (light) {
-        return 'light';
-    }
-    const config = vscodeApi.workspace.getConfiguration('md3Theme');
-    const preferDarkOled = Boolean(config?.get?.('preferDarkOled'));
-    return preferDarkOled ? 'dark-oled' : 'dark';
-}
-
-/**
- * Read `md3Theme.roleOverrides` from VSCode configuration if non-empty.
- * @param {typeof import('vscode')} vscodeApi
- * @returns {import('@md3-theme/application').ThemeTokenPatches | undefined}
- */
-export function readRoleOverrides(vscodeApi) {
-    const config = vscodeApi.workspace.getConfiguration('md3Theme');
-    return normalizeRoleOverrides(config.get('roleOverrides'));
-}
-
-/**
- * Read `md3Theme.allowContrastWarnings` from VSCode configuration.
- * @param {typeof import('vscode')} vscodeApi
- * @returns {boolean}
- */
-export function readAllowContrastWarnings(vscodeApi) {
-    const config = vscodeApi.workspace.getConfiguration('md3Theme');
-    return config?.get?.('allowContrastWarnings') === true;
-}
-
-/**
- * Parse a built-in `MD3:<Variant> <hue> <Light|Dark|Dark OLED>[ High| Reduced]` theme label
- * into generation parameters when no explicit custom session is stored.
- * @param {unknown} themeName
- * @returns {{ variant: string, hctHue: number, contrast: 'default' | 'high' | 'reduced', appearance: 'light' | 'dark' | 'dark-oled' } | undefined}
- */
-function parseBuiltinMd3ThemeName(themeName) {
-    if (typeof themeName !== 'string') {
-        return undefined;
-    }
-    const match = /^MD3:([A-Za-z]+)\s+(\d+)\s+(Light|Dark OLED|Dark)(?:\s+(High|Reduced))?$/.exec(themeName.trim());
-    if (!match) {
-        return undefined;
-    }
-    const [, variant, rawHue, rawAppearance, rawContrast] = match;
-    if (!VARIANTS.includes(variant)) {
-        return undefined;
-    }
-    const hctHue = Number.parseInt(rawHue, 10);
-    if (!Number.isInteger(hctHue) || hctHue < 0 || hctHue > 360) {
-        return undefined;
-    }
-    const contrast = rawContrast === 'High'
-        ? 'high'
-        : rawContrast === 'Reduced'
-            ? 'reduced'
-            : 'default';
-    const appearance = rawAppearance === 'Light' ? 'light' : rawAppearance === 'Dark OLED' ? 'dark-oled' : 'dark';
-    return { variant, hctHue, contrast, appearance };
-}
-
-/**
  * Register VSCode Command Palette commands and reactive listeners for MD3 themes.
  *
  * @param {{
@@ -136,6 +57,7 @@ function parseBuiltinMd3ThemeName(themeName) {
  *   useCases: {
  *     generateTheme: ReturnType<typeof import('@md3-theme/application').createGenerateThemeUseCase>,
  *     importTheme: ReturnType<typeof import('@md3-theme/application').createImportThemeUseCase>,
+ *     exportTheme?: ReturnType<typeof import('@md3-theme/application').createExportThemeUseCase>,
  *     resetCustomTheme: ReturnType<typeof import('@md3-theme/application').createResetCustomThemeUseCase>
  *   }
  * }} deps
@@ -149,69 +71,10 @@ export function registerVscodeCommands({ vscodeApi, context, useCases }) {
         throw new Error('registerVscodeCommands requires generateTheme, importTheme, and resetCustomTheme useCases');
     }
 
-    const state = context?.globalState;
-    /** @type {PendingSessionChange | undefined} */
-    let pending = state?.get(PENDING_SESSION_KEY);
-    /** @type {ThemeSession | undefined} */
-    let memorySession = pending ? undefined : state?.get(ACTIVE_SESSION_STATE_KEY);
-    let sessionEpoch = 0;
-    let queue = Promise.resolve();
-
-    /**
-     * Replay interrupted resets before reading any old session. The sink may still
-     * need its last document to establish ownership of legacy settings.
-     * @returns {Promise<Awaited<ReturnType<typeof useCases.resetCustomTheme.execute>> | undefined>}
-     */
-    async function finishPendingChange() {
-        if (!pending) return undefined;
-        const target = pending.action === 'save' ? pending.session : undefined;
-        const result = pending.action === 'reset' ? await useCases.resetCustomTheme.execute() : undefined;
-        await state?.update(ACTIVE_SESSION_STATE_KEY, target);
-        await state?.update(PENDING_SESSION_KEY, undefined);
-        memorySession = target;
-        pending = undefined;
-        return result;
-    }
-
-    /** @param {PendingSessionChange} change @returns {ReturnType<typeof finishPendingChange>} */
-    async function changeSession(change) {
-        await state?.update(PENDING_SESSION_KEY, change);
-        pending = change;
-        memorySession = undefined;
-        return finishPendingChange();
-    }
-
-    /** @param {ThemeSession} session @returns {Promise<void>} */
-    async function saveSession(session) {
-        if (session.kind === 'imported' && session.css && Object.hasOwn(session.css, 'acknowledged')) {
-            const { appearances, singleAppearance } = session.css;
-            session = { ...session, css: { appearances, singleAppearance } };
-        }
-        await changeSession({ action: 'save', session });
-    }
-
-    /**
-     * @template T
-     * @param {(isCurrent: () => boolean) => Promise<T>} operation
-     * @param {number} [epoch]
-     * @param {boolean} [reset] A new reset supersedes a pending session save.
-     * @returns {Promise<T | undefined>}
-     */
-    function enqueue(operation, epoch = sessionEpoch, reset = false) {
-        const isCurrent = () => epoch === sessionEpoch;
-        const result = queue.then(async () => {
-            if (!isCurrent()) return undefined;
-            try {
-                if (pending && !reset) await finishPendingChange();
-                if (isCurrent()) return await operation(isCurrent);
-            } catch (error) {
-                if (isCurrent() || error instanceof AggregateError) throw error;
-                return undefined;
-            }
-        });
-        queue = result.then(() => undefined, () => undefined);
-        return result;
-    }
+    const sessions = createSessionController({
+        state: context?.globalState,
+        resetCustomTheme: useCases.resetCustomTheme
+    });
 
     const handleReapplyError = (error) => {
         const message = error instanceof Error ? error.message : String(error);
@@ -244,7 +107,7 @@ export function registerVscodeCommands({ vscodeApi, context, useCases }) {
      * @param {'light' | 'dark' | 'dark-oled'} [selectedAppearance]
      */
     async function reapplyActiveSession(isCurrent, selectedAppearance) {
-        const session = memorySession;
+        const session = sessions.session;
         const roleOverrides = readRoleOverrides(vscodeApi);
         const allowContrastWarnings = readAllowContrastWarnings(vscodeApi);
         const options = {
@@ -269,7 +132,7 @@ export function registerVscodeCommands({ vscodeApi, context, useCases }) {
             if (!appearance) {
                 if (session.lastTheme && isCurrent()) {
                     await useCases.resetCustomTheme.execute();
-                    if (isCurrent()) await saveSession({ ...session, lastTheme: undefined });
+                    if (isCurrent()) await sessions.saveSession({ ...session, lastTheme: undefined });
                 }
                 return;
             }
@@ -283,7 +146,7 @@ export function registerVscodeCommands({ vscodeApi, context, useCases }) {
                 }
             });
             if (isCurrent()) {
-                await saveSession({ ...session, lastTheme: result.themes[0] });
+                await sessions.saveSession({ ...session, lastTheme: result.themes[0] });
                 reportWarnings(result);
             }
             return;
@@ -301,12 +164,12 @@ export function registerVscodeCommands({ vscodeApi, context, useCases }) {
             });
         if (!isCurrent()) return;
         const lastTheme = result?.themes?.find((theme) => theme.appearance === appearance) ?? session.lastTheme;
-        await saveSession(session.kind === 'generated' ? { ...session, appearance, lastTheme } : { ...session, lastTheme });
+        await sessions.saveSession(session.kind === 'generated' ? { ...session, appearance, lastTheme } : { ...session, lastTheme });
         reportWarnings(result);
     }
 
     const generateDisposable = vscodeApi.commands.registerCommand('md3Theme.generateTheme', async () => {
-        const epoch = sessionEpoch;
+        const epoch = sessions.epoch;
         const modePick = await vscodeApi.window.showQuickPick(
             [
                 { label: 'Hex Color', value: 'hex', description: 'Generate from a #RRGGBB hex color' },
@@ -388,7 +251,7 @@ export function registerVscodeCommands({ vscodeApi, context, useCases }) {
         });
         if (rawName === undefined) return undefined;
         const { name: customName } = normalizeGeneratedThemeName(rawName);
-        return enqueue(async (isCurrent) => {
+        return sessions.enqueue(async (isCurrent) => {
             const roleOverrides = readRoleOverrides(vscodeApi);
             const allowContrastWarnings = readAllowContrastWarnings(vscodeApi);
             const params = { variant, ...sourceInput, contrast, customName };
@@ -405,7 +268,7 @@ export function registerVscodeCommands({ vscodeApi, context, useCases }) {
 
             if (!isCurrent()) return undefined;
             const lastTheme = result?.themes?.find((theme) => theme.appearance === appearance);
-            await saveSession({
+            await sessions.saveSession({
                 kind: 'generated',
                 params,
                 appearance,
@@ -425,7 +288,7 @@ export function registerVscodeCommands({ vscodeApi, context, useCases }) {
     });
 
     const importDisposable = vscodeApi.commands.registerCommand('md3Theme.importTheme', async () => {
-        const epoch = sessionEpoch;
+        const epoch = sessions.epoch;
         const selected = await vscodeApi.window.showOpenDialog({
             canSelectMany: false,
             openLabel: 'Import Theme',
@@ -456,7 +319,7 @@ export function registerVscodeCommands({ vscodeApi, context, useCases }) {
             }
         }
         /** @param {boolean} acknowledged */
-        const applyImport = (acknowledged) => enqueue(async (isCurrent) => {
+        const applyImport = (acknowledged) => sessions.enqueue(async (isCurrent) => {
             const roleOverrides = readRoleOverrides(vscodeApi);
             const appearance = css ? activeCssAppearance(css) : resolveTargetAppearance(vscodeApi);
             const request = {
@@ -476,7 +339,7 @@ export function registerVscodeCommands({ vscodeApi, context, useCases }) {
             if (!isCurrent()) return undefined;
             if (!appearance) await useCases.resetCustomTheme.execute();
             if (!isCurrent()) return undefined;
-            await saveSession({
+            await sessions.saveSession({
                 kind: 'imported',
                 rawContent,
                 ...(css ? { css } : {}),
@@ -503,13 +366,16 @@ export function registerVscodeCommands({ vscodeApi, context, useCases }) {
     });
 
     const exportDisposable = vscodeApi.commands.registerCommand('md3Theme.exportTheme', async () => {
-        await queue;
-        const session = memorySession;
+        await sessions.waitForIdle();
+        const session = sessions.session;
         if (!session?.lastTheme?.document) {
             await vscodeApi.window.showInformationMessage(
                 'No active MD3 custom theme to export. Generate or import a theme first.'
             );
             return undefined;
+        }
+        if (!useCases.exportTheme) {
+            throw new Error('registerVscodeCommands requires useCases.exportTheme to run md3Theme.exportTheme');
         }
 
         const theme = session.lastTheme;
@@ -527,34 +393,35 @@ export function registerVscodeCommands({ vscodeApi, context, useCases }) {
             return undefined;
         }
 
-        const encoded = new TextEncoder().encode(`${JSON.stringify(theme.document, null, 2)}\n`);
-        await vscodeApi.workspace.fs.writeFile(targetUri, encoded);
+        const result = await useCases.exportTheme.execute({
+            document: theme.document,
+            target: targetUri
+        });
 
-        const targetLabel = targetUri.fsPath ?? targetUri.path ?? String(targetUri);
-        await vscodeApi.window.showInformationMessage(`Exported MD3 theme to ${targetLabel}.`);
-        return { exported: true, fileUri: targetLabel };
+        await vscodeApi.window.showInformationMessage(`Exported MD3 theme to ${result.fileUri}.`);
+        return result;
     });
 
     const resetDisposable = vscodeApi.commands.registerCommand('md3Theme.resetCustomTheme', () => {
-        sessionEpoch += 1;
-        return enqueue(async () => {
-            const result = await changeSession({ action: 'reset' });
+        const epoch = sessions.bumpEpoch();
+        return sessions.enqueue(async () => {
+            const result = await sessions.changeSession({ action: 'reset' });
             void vscodeApi.window.showInformationMessage('Reset MD3 custom theme customizations.');
             return result;
-        }, sessionEpoch, true);
+        }, epoch, true);
     });
 
     const disposables = [generateDisposable, importDisposable, exportDisposable, resetDisposable];
     /** @param {boolean} [onlyChangedAppearance] */
-    const reapply = (onlyChangedAppearance = false) => void enqueue(async (isCurrent) => {
-        if (onlyChangedAppearance && (memorySession?.kind !== 'imported' || !memorySession.css ||
-            activeCssAppearance(memorySession.css) === memorySession.lastTheme?.appearance)) return;
+    const reapply = (onlyChangedAppearance = false) => void sessions.enqueue(async (isCurrent) => {
+        if (onlyChangedAppearance && (sessions.session?.kind !== 'imported' || !sessions.session.css ||
+            activeCssAppearance(sessions.session.css) === sessions.session.lastTheme?.appearance)) return;
         try {
             await reapplyActiveSession(isCurrent);
         } catch (error) {
             if (isCurrent() && error?.name === 'ContrastViolationError') {
                 await useCases.resetCustomTheme.execute();
-                if (memorySession) await saveSession({ ...memorySession, lastTheme: undefined });
+                if (sessions.session) await sessions.saveSession({ ...sessions.session, lastTheme: undefined });
             }
             throw error;
         }
@@ -562,7 +429,7 @@ export function registerVscodeCommands({ vscodeApi, context, useCases }) {
 
     if (typeof vscodeApi.window.onDidChangeActiveColorTheme === 'function') {
         disposables.push(vscodeApi.window.onDidChangeActiveColorTheme(() => {
-            if (memorySession?.kind === 'imported' && memorySession.css) reapply(true);
+            if (sessions.session?.kind === 'imported' && sessions.session.css) reapply(true);
         }));
     }
 
@@ -573,14 +440,14 @@ export function registerVscodeCommands({ vscodeApi, context, useCases }) {
             if (['colorTheme', 'preferredLightColorTheme', 'preferredDarkColorTheme',
                 'preferredHighContrastColorTheme', 'preferredHighContrastLightColorTheme']
                 .some((key) => event.affectsConfiguration('workbench.' + key))) {
-                if (memorySession?.kind === 'imported' && memorySession.css) {
+                if (sessions.session?.kind === 'imported' && sessions.session.css) {
                     reapply(!event.affectsConfiguration('workbench.colorTheme'));
                     return;
                 }
-                sessionEpoch += 1;
-                void enqueue(async (isCurrent) => {
-                    const session = memorySession;
-                    if (!pending && session?.kind === 'generated' && session.darkAppearance && event.affectsConfiguration('workbench.colorTheme')) {
+                const epoch = sessions.bumpEpoch();
+                void sessions.enqueue(async (isCurrent) => {
+                    const session = sessions.session;
+                    if (!sessions.pending && session?.kind === 'generated' && session.darkAppearance && event.affectsConfiguration('workbench.colorTheme')) {
                         const workbench = vscodeApi.workspace.getConfiguration('workbench');
                         const selected = workbench.get('colorTheme');
                         const light = workbench.get('preferredLightColorTheme');
@@ -590,11 +457,11 @@ export function registerVscodeCommands({ vscodeApi, context, useCases }) {
                             return;
                         }
                     }
-                    await changeSession({ action: 'reset' });
+                    await sessions.changeSession({ action: 'reset' });
                     if (isCurrent() && currentBuiltin() && readRoleOverrides(vscodeApi)) {
                         await reapplyActiveSession(isCurrent);
                     }
-                }, sessionEpoch, true).catch(handleReapplyError);
+                }, epoch, true).catch(handleReapplyError);
                 return;
             }
             if (['roleOverrides', 'preferDarkOled', 'allowContrastWarnings']
@@ -605,7 +472,7 @@ export function registerVscodeCommands({ vscodeApi, context, useCases }) {
     }
 
     const globalColors = vscodeApi.workspace.getConfiguration('workbench').inspect?.('colorCustomizations')?.globalValue;
-    if (pending || memorySession || currentBuiltin() || globalColors?.['editor.background'] ||
+    if (sessions.pending || sessions.session || currentBuiltin() || globalColors?.['editor.background'] ||
         context?.globalState?.get?.('md3Theme.managedCustomizations')) reapply();
     return disposables;
 }

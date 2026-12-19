@@ -2,7 +2,7 @@ import { convert, resolve } from '@asamuzakjp/css-color';
 import postcss from 'postcss';
 import valueParser from 'postcss-value-parser';
 import { DomainValidationError, InvalidTokenError } from '@md3-theme/domain';
-import { isKnownAppearanceRole, missingAppearanceRoles, normalizeAppearanceRoles, resolveThemeName, toCamelRole } from './normalize.js';
+import { isKnownAppearanceRole, missingAppearanceRoles, normalizeAppearanceRoles, resolveThemeName, toCamelRole } from './normalize/index.js';
 
 const IMPORTER_ID = 'css-theme';
 const ROLE_PREFIX = '--md-sys-color-';

@@ -24,6 +24,7 @@ import { DomainValidationError } from '@md3-theme/domain';
  *   writeThemeSet?: (themes: readonly ThemeSinkWritePayload[], activeAppearance: ThemeSinkWritePayload['appearance'], shouldApply?: () => boolean) => Promise<{ directory: string }>,
  *   writeMatrix?: (themes: readonly ThemeSinkWritePayload[]) => Promise<readonly ThemeManifestEntry[]>,
  *   resetTheme?: (options?: Record<string, unknown>) => unknown | Promise<unknown>,
+ *   exportTheme?: (document: Record<string, unknown>, target: unknown) => unknown | Promise<unknown>,
  *   writeManifest?: (entries: readonly ThemeManifestEntry[], options?: Record<string, unknown>) => unknown | Promise<unknown>
  * }} ThemeSinkPort
  */
@@ -49,6 +50,9 @@ export function assertThemeSinkPort(port) {
     }
     if (candidate.resetTheme !== undefined && typeof candidate.resetTheme !== 'function') {
         throw new DomainValidationError('ThemeSinkPort.resetTheme must be a function when provided');
+    }
+    if (candidate.exportTheme !== undefined && typeof candidate.exportTheme !== 'function') {
+        throw new DomainValidationError('ThemeSinkPort.exportTheme must be a function when provided');
     }
     if (candidate.writeManifest !== undefined && typeof candidate.writeManifest !== 'function') {
         throw new DomainValidationError('ThemeSinkPort.writeManifest must be a function when provided');

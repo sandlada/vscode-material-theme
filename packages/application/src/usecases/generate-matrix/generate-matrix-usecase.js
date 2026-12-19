@@ -3,7 +3,7 @@ import { assertColorSchemeGeneratorPort } from '../../ports/outbound/color-schem
 import { assertPaletteBankPort } from '../../ports/outbound/palette-bank-port.js';
 import { assertThemeSinkPort } from '../../ports/outbound/theme-sink-port.js';
 import { createGenerateThemeUseCase } from '../generate-theme/generate-theme-usecase.js';
-import { assertContrastProfile, matrixHuesFor, SUPPORTED_VARIANTS } from '../shared/theme-pipeline.js';
+import { assertContrastProfile, matrixHuesFor, SUPPORTED_VARIANTS } from '../shared/theme-pipeline/index.js';
 
 /**
  * Create the GenerateMatrix use case (9 variants x 12 hues, Monochrome hue 0 only = 97 combos x 3 appearances = 291 themes).

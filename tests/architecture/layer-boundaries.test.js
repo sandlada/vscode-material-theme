@@ -82,11 +82,21 @@ function listSourceFiles(dirPath) {
 }
 
 /**
+ * Strip single-line and multi-line comments before static specifier/export scanning.
+ * @param {string} source
+ * @returns {string}
+ */
+function stripComments(source) {
+    return source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+}
+
+/**
  * Extract static and dynamic module specifiers from JS source code.
  * @param {string} source
  * @returns {string[]}
  */
 function extractModuleSpecifiers(source) {
+    const cleaned = stripComments(source);
     const specifiers = new Set();
     const patterns = [
         /(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]/g,
@@ -95,11 +105,33 @@ function extractModuleSpecifiers(source) {
     ];
     for (const regex of patterns) {
         let match;
-        while ((match = regex.exec(source)) !== null) {
+        while ((match = regex.exec(cleaned)) !== null) {
             specifiers.add(match[1]);
         }
     }
     return [...specifiers];
+}
+
+/**
+ * Extract top-level exported symbol names from a JS module.
+ * @param {string} source
+ * @returns {string[]}
+ */
+function extractExportedSymbols(source) {
+    const cleaned = stripComments(source);
+    const exports = new Set();
+    for (const match of cleaned.matchAll(/^export\s+(?:async\s+)?(?:function|class|const|let|var)\s+([A-Za-z0-9_$]+)/gm)) {
+        exports.add(match[1]);
+    }
+    for (const match of cleaned.matchAll(/^export\s*\{([^}]+)\}/gm)) {
+        for (const part of match[1].split(',')) {
+            const trimmed = part.trim();
+            if (!trimmed) continue;
+            const name = trimmed.split(/\s+as\s+/i).pop()?.trim();
+            if (name) exports.add(name);
+        }
+    }
+    return [...exports];
 }
 
 describe('Hexagonal architecture layer boundaries', () => {
@@ -237,5 +269,49 @@ describe('Hexagonal architecture layer boundaries', () => {
                 }
             }
         }
+    });
+
+    it('forbids direct file writes in inbound adapters', () => {
+        const inboundPackages = packages.filter((p) => p.dirName.startsWith('adapter-inbound-'));
+        for (const { dirPath } of inboundPackages) {
+            for (const filePath of listSourceFiles(path.join(dirPath, 'src'))) {
+                const relFile = path.relative(ROOT_DIR, filePath);
+                const content = stripComments(fs.readFileSync(filePath, 'utf8'));
+                expect(
+                    /\bworkspace\.fs\.writeFile\b/.test(content),
+                    `${relFile} must delegate file writes to an application use case and outbound port`
+                ).toBe(false);
+            }
+        }
+    });
+
+    it('enforces one public export per non-barrel source file', () => {
+        for (const { dirPath } of packages) {
+            for (const filePath of listSourceFiles(path.join(dirPath, 'src'))) {
+                const baseName = path.basename(filePath);
+                if (baseName === 'index.js' || baseName === 'extension.js') {
+                    continue;
+                }
+                const relFile = path.relative(ROOT_DIR, filePath);
+                const symbols = extractExportedSymbols(fs.readFileSync(filePath, 'utf8'));
+                expect(
+                    symbols.length,
+                    `${relFile} must export at most 1 public object/function, got (${symbols.join(', ')})`
+                ).toBeLessThanOrEqual(1);
+            }
+        }
+    });
+
+    it('keeps themes/ directory strictly in sync with package.json contributes.themes', () => {
+        const themesDir = path.join(ROOT_DIR, 'themes');
+        const manifest = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
+        const diskFiles = fs
+            .readdirSync(themesDir)
+            .filter((name) => name.endsWith('-color-theme.json'))
+            .sort();
+        const manifestFiles = manifest.contributes.themes
+            .map((entry) => entry.path.replace(/^\.\/themes\//, ''))
+            .sort();
+        expect(manifestFiles).toEqual(diskFiles);
     });
 });

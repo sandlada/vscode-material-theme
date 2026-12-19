@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import {
+    createExportThemeUseCase,
     createGenerateThemeUseCase,
     createImportThemeUseCase,
     createResetCustomThemeUseCase
@@ -36,6 +37,9 @@ export function activate(context) {
     const resetCustomTheme = createResetCustomThemeUseCase({
         themeSink
     });
+    const exportTheme = createExportThemeUseCase({
+        themeSink
+    });
 
     const disposables = registerVscodeCommands({
         vscodeApi: vscode,
@@ -43,6 +47,7 @@ export function activate(context) {
         useCases: {
             generateTheme,
             importTheme,
+            exportTheme,
             resetCustomTheme
         }
     });
