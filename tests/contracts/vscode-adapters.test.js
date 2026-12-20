@@ -1,10 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-    assertThemeSinkPort, createGenerateThemeUseCase, createImportThemeUseCase, createResetCustomThemeUseCase
+    assertThemeSinkPort,
+    createApplyCustomThemeUseCase,
+    createDeleteCustomThemeUseCase,
+    createGenerateThemeUseCase,
+    createImportThemeUseCase,
+    createListCustomThemesUseCase,
+    createResetCustomThemeUseCase
 } from '../../packages/application/src/index.js';
 import { ContrastViolationError, formatHex } from '../../packages/domain/src/index.js';
 import { createDefaultImporters } from '../../packages/adapter-outbound-importers/src/index.js';
 import {
+    createVscodeThemeRepository,
     createVscodeThemeSink,
     MANAGED_CUSTOMIZATIONS_STATE_KEY
 } from '../../packages/adapter-outbound-vscode/src/index.js';
@@ -63,6 +70,11 @@ function createMockVscodeEnv({
                         throw Object.assign(new Error(`ENOENT: ${uri.path}`), { code: 'FileNotFound' });
                     }
                     return Buffer.from(content, 'utf8');
+                }),
+                delete: vi.fn(async (uri) => {
+                    if (!fsFiles.delete(uri.path)) {
+                        throw Object.assign(new Error(`ENOENT: ${uri.path}`), { code: 'FileNotFound' });
+                    }
                 })
             },
             getConfiguration: vi.fn((section) => ({
@@ -193,8 +205,8 @@ describe('adapter-outbound-vscode (createVscodeThemeSink)', () => {
         });
     });
 
-    it('flags suggestReloadOrThemeSwitch when activeColorTheme kind mismatches appearance', async () => {
-        const { vscodeApi, context } = createMockVscodeEnv({ activeThemeKind: 2 });
+    it('automatically aligns base theme without reload when activeColorTheme kind mismatches appearance', async () => {
+        const { vscodeApi, context, globalConfig } = createMockVscodeEnv({ activeThemeKind: 2 });
         const sink = createVscodeThemeSink({ vscodeApi, context });
 
         const result = await sink.writeTheme({
@@ -208,7 +220,15 @@ describe('adapter-outbound-vscode (createVscodeThemeSink)', () => {
         });
 
         expect(result.applied).toBe(true);
-        expect(result.suggestReloadOrThemeSwitch).toBe(true);
+        expect(result.suggestReloadOrThemeSwitch).toBe(false);
+        expect(result.switchedBaseTheme).toBe(true);
+        expect(globalConfig.get('workbench.colorTheme')).toBe('MD3:Neutral 0 Light');
+        expect(globalConfig.get('workbench.colorCustomizations')['[MD3:Neutral 0 Light]']).toEqual({
+            'editor.background': '#fcfdf7'
+        });
+
+        await sink.resetTheme();
+        expect(globalConfig.get('workbench.colorTheme')).toBeUndefined();
     });
 
     it('preserves user customizations on writeTheme and removes only managed keys on resetTheme', async () => {
@@ -328,11 +348,13 @@ describe('adapter-inbound-vscode (registerVscodeCommands)', () => {
         };
 
         const disposables = registerVscodeCommands({ vscodeApi, context, useCases });
-        expect(disposables).toHaveLength(6);
+        expect(disposables).toHaveLength(8);
         expect([...commandHandlers.keys()]).toEqual([
             'md3Theme.generateTheme',
             'md3Theme.importTheme',
             'md3Theme.exportTheme',
+            'md3Theme.switchTheme',
+            'md3Theme.deleteCustomTheme',
             'md3Theme.resetCustomTheme'
         ]);
 
@@ -441,10 +463,10 @@ describe('adapter-inbound-vscode (registerVscodeCommands)', () => {
         expect(useCases.importTheme.execute).toHaveBeenCalledTimes(3);
         expect(useCases.importTheme.execute).toHaveBeenLastCalledWith({
             rawContent: '{"name":"Custom"}',
-            options: { appearances: ['dark'], allowContrastWarnings: true, shouldApply: expect.any(Function) }
+            options: { activeAppearance: 'dark', allowContrastWarnings: true, shouldApply: expect.any(Function) }
         });
         expect(vscodeApi.window.showInformationMessage).toHaveBeenCalledWith(
-            'Imported and applied MD3 theme: Custom.'
+            'Imported and applied MD3 theme: Custom (saved: Dark).'
         );
     });
 
@@ -826,7 +848,7 @@ describe('VS Code CSS import sessions', () => {
         env.fsFiles.set(file.path, cssSource);
         env.vscodeApi.window.showOpenDialog.mockResolvedValue([file]);
         const inspect = vi.fn(async () => ({ needsAppearance: true, appearances: ['light', 'dark', 'dark-oled'] }));
-        const build = async ({ options }) => ({ name: 'CSS MD3 Theme', themes: [{ ...SAMPLE_THEME, appearance: options.appearances[0] }] });
+        const build = async ({ options }) => ({ name: 'CSS MD3 Theme', themes: [{ ...SAMPLE_THEME, appearance: options.activeAppearance ?? options.appearances[0] }] });
         const execute = vi.fn(build);
         const validate = vi.fn(build);
         const reset = vi.fn(async () => ({ reset: true }));
@@ -916,7 +938,8 @@ describe('VS Code CSS import sessions', () => {
         env.start();
         await env.commandHandlers.get('md3Theme.importTheme')();
         expect(env.vscodeApi.window.showQuickPick).not.toHaveBeenCalled();
-        expect(env.execute.mock.calls[0][0].options.appearances).toEqual(['dark-oled']);
+        expect(env.execute.mock.calls[0][0].options.appearances).toEqual(['light', 'dark', 'dark-oled']);
+        expect(env.execute.mock.calls[0][0].options.activeAppearance).toEqual('dark-oled');
         env.changeMode(1);
         await vi.waitFor(() => expect(env.globalStateStore.get(sessionKey)?.lastTheme?.appearance).toBe('light'));
         env.globalConfig.set('workbench.colorTheme', 'Another Light Theme');
@@ -1192,5 +1215,85 @@ describe('orphaned global theme overrides', () => {
             matches ? { comments: '#123456' } : { textMateRules: tokenColors, comments: '#123456' }
         );
         expect(env.globalConfig.get(SETTINGS_KEYS[2])).toEqual(matches ? { enabled: true } : { enabled: true, rules: semanticTokenColors });
+    });
+});
+
+describe('custom theme repository and switch/delete commands', () => {
+    it('persists, lists, switches, exports, and deletes saved custom themes without reload', async () => {
+        const env = createMockVscodeEnv({ activeThemeKind: 2 });
+        const themeSink = createVscodeThemeSink(env);
+        const themeRepository = createVscodeThemeRepository(env);
+        const schemeGenerator = createMcuSchemeGenerator();
+        const paletteBank = createMcuPaletteBank();
+        const importers = createDefaultImporters();
+
+        const generateTheme = createGenerateThemeUseCase({ schemeGenerator, paletteBank, themeSink });
+        const importTheme = createImportThemeUseCase({ importers, paletteBank, themeSink });
+        const resetCustomTheme = createResetCustomThemeUseCase({ themeSink });
+        const listCustomThemes = createListCustomThemesUseCase({ themeRepository });
+        const applyCustomTheme = createApplyCustomThemeUseCase({ themeRepository, themeSink });
+        const deleteCustomTheme = createDeleteCustomThemeUseCase({ themeRepository, themeSink });
+        const exportTheme = {
+            execute: async ({ document, target }) => {
+                const res = await themeSink.exportTheme(document, target);
+                return res;
+            }
+        };
+
+        registerVscodeCommands({
+            vscodeApi: env.vscodeApi,
+            context: env.context,
+            themeRepository,
+            isSwitchingBaseTheme: () => themeSink.isSwitchingBaseTheme(),
+            useCases: {
+                generateTheme,
+                importTheme,
+                exportTheme,
+                resetCustomTheme,
+                listCustomThemes,
+                applyCustomTheme,
+                deleteCustomTheme
+            }
+        });
+
+        // Generate a theme -> automatically registered with all 3 appearances
+        env.vscodeApi.window.showQuickPick
+            .mockResolvedValueOnce({ label: 'HCT Hue 0-360', value: 'hct' })
+            .mockResolvedValueOnce('Expressive')
+            .mockResolvedValueOnce('default')
+            .mockResolvedValueOnce({ label: 'Dark', value: 'dark' });
+        env.vscodeApi.window.showInputBox
+            .mockResolvedValueOnce('150')
+            .mockResolvedValueOnce('Forest');
+
+        await env.commandHandlers.get('md3Theme.generateTheme')();
+
+        const saved = await listCustomThemes.execute();
+        expect(saved).toHaveLength(1);
+        expect(saved[0].name).toBe('Forest');
+        expect(saved[0].appearances).toEqual(['light', 'dark', 'dark-oled']);
+
+        // Switch via md3Theme.switchTheme (fallback showQuickPick path)
+        env.vscodeApi.window.showQuickPick.mockResolvedValueOnce({ value: saved[0].id });
+        const switched = await env.commandHandlers.get('md3Theme.switchTheme')();
+        expect(switched.applyResult.applied).toBe(true);
+        expect(switched.applyResult.suggestReloadOrThemeSwitch).toBe(false);
+
+        // Reset session, then export from library fallback
+        await env.commandHandlers.get('md3Theme.resetCustomTheme')();
+        const exportTarget = env.vscodeApi.Uri.file('/tmp/forest-export.json');
+        env.vscodeApi.window.showQuickPick
+            .mockResolvedValueOnce({ value: saved[0].id })
+            .mockResolvedValueOnce({ value: 'light' });
+        env.vscodeApi.window.showSaveDialog.mockResolvedValueOnce(exportTarget);
+        const exported = await env.commandHandlers.get('md3Theme.exportTheme')();
+        expect(exported.exported).toBe(true);
+        expect(env.fsFiles.has('/tmp/forest-export.json')).toBe(true);
+
+        // Delete saved theme via md3Theme.deleteCustomTheme
+        env.vscodeApi.window.showQuickPick.mockResolvedValueOnce({ value: saved[0].id });
+        const deleted = await env.commandHandlers.get('md3Theme.deleteCustomTheme')();
+        expect(deleted.removed).toBe(true);
+        expect(await listCustomThemes.execute()).toEqual([]);
     });
 });

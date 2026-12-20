@@ -1,16 +1,19 @@
 import { normalizeGeneratedThemeName } from '@md3-theme/application';
+import { buildCustomThemeEntry } from './build-custom-theme-entry.js';
 import { createSessionController } from './create-session-controller.js';
 import { parseBuiltinMd3ThemeName } from './parse-builtin-md3-theme-name.js';
 import { readAllowContrastWarnings } from './read-allow-contrast-warnings.js';
 import { readRoleOverrides } from './read-role-overrides.js';
+import { resolveEntryAppearance } from './resolve-entry-appearance.js';
 import { resolveTargetAppearance } from './resolve-target-appearance.js';
 
 /** @typedef {import('@md3-theme/application').ThemeSinkWritePayload} ThemePayload */
-/** @typedef {{ themes?: ThemePayload[], warnings?: string[], name?: string }} ThemeResult */
+/** @typedef {{ themes?: ThemePayload[], warnings?: string[], name?: string, importerId?: string, savedDirectory?: string }} ThemeResult */
 /** @typedef {{ variant: string, sourceHex?: string, hctHue?: number, customName?: string, contrast: 'default' | 'high' | 'reduced' }} GenerationParams */
 /** @typedef {import('@md3-theme/application').ImportAppearance} ImportAppearance */
+/** @typedef {import('@md3-theme/application').CustomThemeEntry} CustomThemeEntry */
 /** @typedef {{ appearances: readonly ImportAppearance[], singleAppearance?: ImportAppearance }} CssImport */
-/** @typedef {({ kind: 'generated', params: GenerationParams, appearance?: ImportAppearance, darkAppearance?: 'dark' | 'dark-oled' } | { kind: 'imported', rawContent: string, css?: CssImport }) & { lastTheme?: ThemePayload }} ThemeSession */
+/** @typedef {({ kind: 'generated', params: GenerationParams, appearance?: ImportAppearance, darkAppearance?: 'dark' | 'dark-oled' } | { kind: 'imported', rawContent: string, css?: CssImport }) & { lastTheme?: ThemePayload, entryId?: string }} ThemeSession */
 /** @typedef {{ action: 'reset' } | { action: 'save', session: ThemeSession }} PendingSessionChange */
 
 const VARIANTS = [
@@ -54,16 +57,21 @@ function pickValue(picked) {
  *   context?: {
  *     globalState?: import('vscode').Memento
  *   },
+ *   themeRepository?: import('@md3-theme/application').CustomThemeRepositoryPort,
+ *   isSwitchingBaseTheme?: () => boolean,
  *   useCases: {
  *     generateTheme: ReturnType<typeof import('@md3-theme/application').createGenerateThemeUseCase>,
  *     importTheme: ReturnType<typeof import('@md3-theme/application').createImportThemeUseCase>,
  *     exportTheme?: ReturnType<typeof import('@md3-theme/application').createExportThemeUseCase>,
- *     resetCustomTheme: ReturnType<typeof import('@md3-theme/application').createResetCustomThemeUseCase>
+ *     resetCustomTheme: ReturnType<typeof import('@md3-theme/application').createResetCustomThemeUseCase>,
+ *     listCustomThemes?: ReturnType<typeof import('@md3-theme/application').createListCustomThemesUseCase>,
+ *     applyCustomTheme?: ReturnType<typeof import('@md3-theme/application').createApplyCustomThemeUseCase>,
+ *     deleteCustomTheme?: ReturnType<typeof import('@md3-theme/application').createDeleteCustomThemeUseCase>
  *   }
  * }} deps
  * @returns {import('vscode').Disposable[]}
  */
-export function registerVscodeCommands({ vscodeApi, context, useCases }) {
+export function registerVscodeCommands({ vscodeApi, context, themeRepository, isSwitchingBaseTheme, useCases }) {
     if (!vscodeApi || !vscodeApi.commands || !vscodeApi.window || !vscodeApi.workspace) {
         throw new Error('registerVscodeCommands requires a valid vscodeApi');
     }
@@ -268,11 +276,27 @@ export function registerVscodeCommands({ vscodeApi, context, useCases }) {
 
             if (!isCurrent()) return undefined;
             const lastTheme = result?.themes?.find((theme) => theme.appearance === appearance);
+            let entryId;
+            if (themeRepository && result?.themes?.length) {
+                const entry = buildCustomThemeEntry({
+                    kind: 'generated',
+                    name: customName,
+                    variant,
+                    contrast,
+                    themes: result.themes,
+                    lastAppliedAppearance: appearance,
+                    darkAppearance: appearance === 'light' ? darkAppearance : appearance,
+                    source: { ...sourceInput }
+                });
+                const savedEntry = await themeRepository.save(entry);
+                entryId = savedEntry.id;
+            }
             await sessions.saveSession({
                 kind: 'generated',
                 params,
                 appearance,
                 darkAppearance: appearance === 'light' ? darkAppearance : appearance,
+                ...(entryId ? { entryId } : {}),
                 lastTheme
             });
 
@@ -321,35 +345,61 @@ export function registerVscodeCommands({ vscodeApi, context, useCases }) {
         /** @param {boolean} acknowledged */
         const applyImport = (acknowledged) => sessions.enqueue(async (isCurrent) => {
             const roleOverrides = readRoleOverrides(vscodeApi);
-            const appearance = css ? activeCssAppearance(css) : resolveTargetAppearance(vscodeApi);
+            const activeAppearance = css ? activeCssAppearance(css) : resolveTargetAppearance(vscodeApi);
             const request = {
                 rawContent,
                 ...(css ? { importerId: 'css-theme' } : {}),
                 options: {
-                    appearances: appearance ? [appearance] : css.appearances,
+                    ...(css ? { appearances: css.appearances } : {}),
+                    ...(activeAppearance ? { activeAppearance } : {}),
                     ...(css?.singleAppearance ? { singleAppearance: css.singleAppearance } : {}),
                     shouldApply: isCurrent,
                     ...(acknowledged || readAllowContrastWarnings(vscodeApi) ? { allowContrastWarnings: true } : {}),
                     ...(roleOverrides ? { roleOverrides } : {})
                 }
             };
-            const result = appearance
+            const result = activeAppearance
                 ? await useCases.importTheme.execute(request)
                 : await useCases.importTheme.validate(request);
             if (!isCurrent()) return undefined;
-            if (!appearance) await useCases.resetCustomTheme.execute();
+            if (!activeAppearance) await useCases.resetCustomTheme.execute();
             if (!isCurrent()) return undefined;
+            const lastTheme = activeAppearance
+                ? result?.themes?.find((theme) => theme.appearance === activeAppearance) ?? result?.themes?.[0]
+                : undefined;
+            const name = result?.name ?? 'Imported Theme';
+            let entryId;
+            if (themeRepository && result?.themes?.length) {
+                const originFileName = selected[0].path?.split(/[\\/]/).pop();
+                const entry = buildCustomThemeEntry({
+                    kind: 'imported',
+                    name,
+                    variant: 'TonalSpot',
+                    contrast: 'default',
+                    themes: result.themes,
+                    lastAppliedAppearance: activeAppearance,
+                    source: {
+                        ...(result.importerId ? { importerId: result.importerId } : {}),
+                        ...(originFileName ? { originFileName } : {})
+                    },
+                    rawContent,
+                    ...(css ? { css: { appearances: [...css.appearances], ...(css.singleAppearance ? { singleAppearance: css.singleAppearance } : {}) } } : {})
+                });
+                const savedEntry = await themeRepository.save(entry);
+                entryId = savedEntry.id;
+            }
             await sessions.saveSession({
                 kind: 'imported',
                 rawContent,
                 ...(css ? { css } : {}),
-                lastTheme: appearance ? result?.themes?.[0] : undefined
+                ...(entryId ? { entryId } : {}),
+                lastTheme
             });
             reportWarnings(result);
-            const name = result?.name ?? 'Imported Theme';
-            const available = css?.appearances.map((mode) => IMPORT_APPEARANCE_LABELS[mode]).join(' / ');
-            void vscodeApi.window.showInformationMessage(appearance
-                ? `Imported and applied MD3 theme: ${name}.`
+            const available = (css?.appearances ?? result?.themes?.map((theme) => theme.appearance) ?? [])
+                .map((mode) => IMPORT_APPEARANCE_LABELS[mode]).join(' / ');
+            void vscodeApi.window.showInformationMessage(activeAppearance
+                ? `Imported and applied MD3 theme: ${name}${available ? ` (saved: ${available})` : ''}.`
                 : `Imported ${name}. It will apply when VS Code uses a matching appearance (${available}).`);
             return result;
         }, epoch);
@@ -365,20 +415,14 @@ export function registerVscodeCommands({ vscodeApi, context, useCases }) {
         }
     });
 
-    const exportDisposable = vscodeApi.commands.registerCommand('md3Theme.exportTheme', async () => {
-        await sessions.waitForIdle();
-        const session = sessions.session;
-        if (!session?.lastTheme?.document) {
-            await vscodeApi.window.showInformationMessage(
-                'No active MD3 custom theme to export. Generate or import a theme first.'
-            );
-            return undefined;
-        }
+    /**
+     * Export a specific theme document via save dialog.
+     * @param {ThemePayload} theme
+     */
+    async function promptAndExportTheme(theme) {
         if (!useCases.exportTheme) {
             throw new Error('registerVscodeCommands requires useCases.exportTheme to run md3Theme.exportTheme');
         }
-
-        const theme = session.lastTheme;
         const defaultFileName = theme.fileName ?? `${theme.stem ?? 'md3-custom'}-color-theme.json`;
         const defaultUri = typeof vscodeApi.Uri?.file === 'function'
             ? vscodeApi.Uri.file(defaultFileName)
@@ -400,6 +444,249 @@ export function registerVscodeCommands({ vscodeApi, context, useCases }) {
 
         await vscodeApi.window.showInformationMessage(`Exported MD3 theme to ${result.fileUri}.`);
         return result;
+    }
+
+    /**
+     * Apply a saved CustomThemeEntry appearance immediately and synchronize the active session.
+     * @param {CustomThemeEntry} entry
+     * @param {'light' | 'dark' | 'dark-oled'} appearance
+     */
+    async function applySavedEntry(entry, appearance) {
+        if (!useCases.applyCustomTheme) {
+            throw new Error('registerVscodeCommands requires useCases.applyCustomTheme to switch saved themes');
+        }
+        const epoch = sessions.bumpEpoch();
+        return sessions.enqueue(async (isCurrent) => {
+            const applied = await useCases.applyCustomTheme.execute({
+                id: entry.id,
+                appearance,
+                shouldApply: isCurrent
+            });
+            if (!isCurrent()) return undefined;
+            /** @type {ThemeSession} */
+            const nextSession = entry.kind === 'generated'
+                ? {
+                    kind: 'generated',
+                    params: {
+                        variant: entry.variant,
+                        contrast: entry.contrast,
+                        customName: entry.name,
+                        ...(entry.source?.sourceHex ? { sourceHex: entry.source.sourceHex } : {}),
+                        ...(entry.source?.hctHue !== undefined ? { hctHue: entry.source.hctHue } : {})
+                    },
+                    appearance,
+                    darkAppearance: entry.darkAppearance ?? (appearance === 'light' ? 'dark' : appearance),
+                    entryId: entry.id,
+                    lastTheme: applied.theme
+                }
+                : {
+                    kind: 'imported',
+                    rawContent: entry.rawContent ?? '',
+                    ...(entry.css ? { css: entry.css } : {}),
+                    entryId: entry.id,
+                    lastTheme: applied.theme
+                };
+            await sessions.saveSession(nextSession);
+            void vscodeApi.window.showInformationMessage(
+                `Switched to MD3 theme: ${entry.name} (${IMPORT_APPEARANCE_LABELS[appearance]}).`
+            );
+            return applied;
+        }, epoch);
+    }
+
+    /** @param {CustomThemeEntry} entry */
+    async function deleteSavedEntry(entry) {
+        if (!useCases.deleteCustomTheme) {
+            throw new Error('registerVscodeCommands requires useCases.deleteCustomTheme to delete saved themes');
+        }
+        const isActive = sessions.session?.entryId === entry.id;
+        const epoch = isActive ? sessions.bumpEpoch() : sessions.epoch;
+        return sessions.enqueue(async () => {
+            const result = await useCases.deleteCustomTheme.execute({
+                id: entry.id,
+                resetIfActive: isActive
+            });
+            if (isActive) {
+                await sessions.changeSession({ action: 'reset' });
+            }
+            if (result.removed) {
+                void vscodeApi.window.showInformationMessage(`Deleted MD3 custom theme: ${entry.name}.`);
+            }
+            return result;
+        }, epoch, isActive);
+    }
+
+    /** @param {CustomThemeEntry} entry */
+    async function pickAppearanceForEntry(entry) {
+        if (entry.appearances.length <= 1) {
+            return entry.appearances[0];
+        }
+        const picked = await vscodeApi.window.showQuickPick(
+            entry.appearances.map((mode) => ({
+                label: IMPORT_APPEARANCE_LABELS[mode],
+                value: mode,
+                description: mode === entry.lastAppliedAppearance ? 'Last used' : undefined
+            })),
+            { placeHolder: `Select appearance for ${entry.name}` }
+        );
+        return entry.appearances.find((mode) => mode === pickValue(picked));
+    }
+
+    /** @param {CustomThemeEntry} entry */
+    async function exportSavedEntry(entry) {
+        if (!themeRepository) return undefined;
+        const appearance = entry.appearances.length === 1
+            ? entry.appearances[0]
+            : await pickAppearanceForEntry(entry);
+        if (!appearance) return undefined;
+        const fileMeta = entry.files?.[appearance];
+        if (!fileMeta) return undefined;
+        const document = await themeRepository.loadDocument(entry, appearance);
+        return promptAndExportTheme({ ...fileMeta, document });
+    }
+
+    const exportDisposable = vscodeApi.commands.registerCommand('md3Theme.exportTheme', async () => {
+        await sessions.waitForIdle();
+        const session = sessions.session;
+        if (session?.lastTheme?.document) {
+            return promptAndExportTheme(session.lastTheme);
+        }
+        if (useCases.listCustomThemes && themeRepository) {
+            const entries = await useCases.listCustomThemes.execute();
+            if (entries.length > 0) {
+                const picked = await vscodeApi.window.showQuickPick(
+                    entries.map((entry) => ({
+                        label: entry.name,
+                        description: `${entry.kind === 'generated' ? 'Generated' : 'Imported'} · ${entry.appearances.map((m) => IMPORT_APPEARANCE_LABELS[m]).join(' / ')}`,
+                        value: entry.id
+                    })),
+                    { placeHolder: 'Select a saved custom theme to export' }
+                );
+                const selectedId = pickValue(picked);
+                const entry = entries.find((item) => item.id === selectedId);
+                return entry ? exportSavedEntry(entry) : undefined;
+            }
+        }
+        await vscodeApi.window.showInformationMessage(
+            'No active MD3 custom theme to export. Generate or import a theme first.'
+        );
+        return undefined;
+    });
+
+    const switchDisposable = vscodeApi.commands.registerCommand('md3Theme.switchTheme', async () => {
+        await sessions.waitForIdle();
+        if (!useCases.listCustomThemes || !useCases.applyCustomTheme) {
+            throw new Error('registerVscodeCommands requires listCustomThemes and applyCustomTheme useCases');
+        }
+        const entries = await useCases.listCustomThemes.execute();
+        const activeId = sessions.session?.entryId;
+        const activeAppearance = sessions.session?.lastTheme?.appearance;
+
+        /** @param {CustomThemeEntry} entry */
+        const buildItem = (entry) => {
+            const isActive = activeId === entry.id;
+            const availableLabel = entry.appearances.map((mode) => IMPORT_APPEARANCE_LABELS[mode]).join(' / ');
+            const label = isActive ? `$(check) ${entry.name}` : entry.name;
+            const description = `${entry.kind === 'generated' ? `Generated · ${entry.variant}` : 'Imported'} · ${availableLabel}`;
+            const detail = isActive && activeAppearance
+                ? `Active (${IMPORT_APPEARANCE_LABELS[activeAppearance]})`
+                : entry.source?.originFileName ?? entry.source?.sourceHex ?? (entry.source?.hctHue !== undefined ? `HCT ${entry.source.hctHue}` : undefined);
+            return {
+                label,
+                description,
+                ...(detail ? { detail } : {}),
+                value: entry.id,
+                entry,
+                buttons: [
+                    ...(entry.appearances.length > 1 ? [{ iconPath: { id: 'color-mode' }, tooltip: 'Choose appearance' }] : []),
+                    { iconPath: { id: 'export' }, tooltip: 'Export theme JSON' },
+                    { iconPath: { id: 'trash' }, tooltip: 'Delete theme' }
+                ]
+            };
+        };
+
+        const actionItems = [
+            { label: '$(add) Generate Custom Theme...', value: '__generate__' },
+            { label: '$(cloud-download) Import External Theme...', value: '__import__' },
+            ...(sessions.session ? [{ label: '$(discard) Reset Custom Theme', value: '__reset__' }] : [])
+        ];
+
+        const allItems = [...entries.map(buildItem), ...actionItems];
+        /** @type {string | undefined} */
+        let pickedValue;
+        if (typeof vscodeApi.window.createQuickPick === 'function') {
+            pickedValue = await new Promise((resolve) => {
+                const qp = vscodeApi.window.createQuickPick();
+                qp.placeholder = entries.length > 0
+                    ? 'Switch saved MD3 custom theme or run an action'
+                    : 'No saved custom themes yet — generate or import one';
+                qp.items = allItems;
+                let settled = false;
+                const finish = (value) => {
+                    if (settled) return;
+                    settled = true;
+                    qp.dispose?.();
+                    resolve(value);
+                };
+                qp.onDidTriggerItemButton?.((event) => {
+                    const item = /** @type {any} */ (event.item);
+                    const entry = item?.entry;
+                    if (!entry) return;
+                    const tooltip = event.button?.tooltip;
+                    finish(undefined);
+                    if (tooltip === 'Choose appearance') {
+                        void pickAppearanceForEntry(entry).then((mode) => mode ? applySavedEntry(entry, mode) : undefined);
+                    } else if (tooltip === 'Export theme JSON') {
+                        void exportSavedEntry(entry);
+                    } else if (tooltip === 'Delete theme') {
+                        void deleteSavedEntry(entry);
+                    }
+                });
+                qp.onDidAccept?.(() => finish(pickValue(qp.selectedItems?.[0])));
+                qp.onDidHide?.(() => finish(undefined));
+                qp.show?.();
+            });
+        } else {
+            const picked = await vscodeApi.window.showQuickPick(allItems, {
+                placeHolder: entries.length > 0
+                    ? 'Switch saved MD3 custom theme or run an action'
+                    : 'No saved custom themes yet — generate or import one'
+            });
+            pickedValue = pickValue(picked);
+        }
+
+        if (!pickedValue) return undefined;
+        if (pickedValue === '__generate__') return vscodeApi.commands.executeCommand('md3Theme.generateTheme');
+        if (pickedValue === '__import__') return vscodeApi.commands.executeCommand('md3Theme.importTheme');
+        if (pickedValue === '__reset__') return vscodeApi.commands.executeCommand('md3Theme.resetCustomTheme');
+
+        const entry = entries.find((item) => item.id === pickedValue);
+        if (!entry) return undefined;
+        const appearance = resolveEntryAppearance(vscodeApi, entry);
+        return appearance ? applySavedEntry(entry, appearance) : undefined;
+    });
+
+    const deleteDisposable = vscodeApi.commands.registerCommand('md3Theme.deleteCustomTheme', async () => {
+        await sessions.waitForIdle();
+        if (!useCases.listCustomThemes || !useCases.deleteCustomTheme) {
+            throw new Error('registerVscodeCommands requires listCustomThemes and deleteCustomTheme useCases');
+        }
+        const entries = await useCases.listCustomThemes.execute();
+        if (entries.length === 0) {
+            void vscodeApi.window.showInformationMessage('No saved MD3 custom themes to delete.');
+            return undefined;
+        }
+        const picked = await vscodeApi.window.showQuickPick(
+            entries.map((entry) => ({
+                label: entry.name,
+                description: `${entry.kind === 'generated' ? 'Generated' : 'Imported'} · ${entry.appearances.map((m) => IMPORT_APPEARANCE_LABELS[m]).join(' / ')}`,
+                value: entry.id
+            })),
+            { placeHolder: 'Select a saved custom theme to delete' }
+        );
+        const selectedId = pickValue(picked);
+        const entry = entries.find((item) => item.id === selectedId);
+        return entry ? deleteSavedEntry(entry) : undefined;
     });
 
     const resetDisposable = vscodeApi.commands.registerCommand('md3Theme.resetCustomTheme', () => {
@@ -411,7 +698,7 @@ export function registerVscodeCommands({ vscodeApi, context, useCases }) {
         }, epoch, true);
     });
 
-    const disposables = [generateDisposable, importDisposable, exportDisposable, resetDisposable];
+    const disposables = [generateDisposable, importDisposable, exportDisposable, switchDisposable, deleteDisposable, resetDisposable];
     /** @param {boolean} [onlyChangedAppearance] */
     const reapply = (onlyChangedAppearance = false) => void sessions.enqueue(async (isCurrent) => {
         if (onlyChangedAppearance && (sessions.session?.kind !== 'imported' || !sessions.session.css ||
@@ -440,6 +727,9 @@ export function registerVscodeCommands({ vscodeApi, context, useCases }) {
             if (['colorTheme', 'preferredLightColorTheme', 'preferredDarkColorTheme',
                 'preferredHighContrastColorTheme', 'preferredHighContrastLightColorTheme']
                 .some((key) => event.affectsConfiguration('workbench.' + key))) {
+                if (isSwitchingBaseTheme?.()) {
+                    return;
+                }
                 if (sessions.session?.kind === 'imported' && sessions.session.css) {
                     reapply(!event.affectsConfiguration('workbench.colorTheme'));
                     return;

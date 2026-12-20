@@ -1,14 +1,15 @@
 import { DomainValidationError } from '@md3-theme/domain';
+import { baseThemeForAppearance } from './base-theme-for-appearance.js';
 import { deepEqual } from './deep-equal.js';
+import { getBaseThemeSettingKey } from './get-base-theme-setting-key.js';
 import { getThemeSelector } from './get-theme-selector.js';
 import { isPlainObject } from './is-plain-object.js';
 import { MANAGED_CUSTOMIZATIONS_STATE_KEY } from './managed-customizations-key.js';
 import { migrateOwnership } from './migrate-ownership.js';
 import { restoreSettings } from './restore-settings.js';
 import { revertChanges } from './revert-changes.js';
+import { SAFE_THEME_STEM } from './safe-theme-stem.js';
 import { trackValues } from './track-values.js';
-
-const SAFE_THEME_STEM = /^[-\p{L}\p{M}\p{N}#]+$/u;
 
 const WORKBENCH_COLORS_KEY = 'workbench.colorCustomizations';
 const TOKEN_COLORS_KEY = 'editor.tokenColorCustomizations';
@@ -25,6 +26,7 @@ const SEMANTIC_COLORS_KEY = 'editor.semanticTokenColorCustomizations';
  * }} LegacyManagedCustomizations
  * @typedef {LegacyManagedCustomizations & {
  *   themeSelector?: string,
+ *   baseThemeBefore?: { key: string, value: unknown },
  *   owned: {
  *     colors: ManagedValues, rules: unknown[], semantic: ManagedValues, flags: ManagedValues,
  *     hadRuleArray: boolean, hadSemanticRules: boolean
@@ -104,13 +106,15 @@ function isThemeKindMismatch(vscodeApi, appearance) {
  *   writeTheme: (payload: import('@md3-theme/application').ThemeSinkWritePayload, shouldApply?: () => boolean) => Promise<{
  *     applied: true,
  *     fileUri: string,
- *     suggestReloadOrThemeSwitch: boolean
+ *     suggestReloadOrThemeSwitch: boolean,
+ *     switchedBaseTheme: boolean
  *   }>,
  *   exportTheme: (document: Record<string, unknown>, targetUri: import('vscode').Uri) => Promise<{
  *     exported: true,
  *     fileUri: string
  *   }>,
- *   resetTheme: () => Promise<{ reset: true, clearedKeysCount: number }>
+ *   resetTheme: () => Promise<{ reset: true, clearedKeysCount: number }>,
+ *   isSwitchingBaseTheme: () => boolean
  * }}
  */
 export function createVscodeThemeSink({ vscodeApi, context }) {
@@ -126,6 +130,7 @@ export function createVscodeThemeSink({ vscodeApi, context }) {
 
     const keys = [WORKBENCH_COLORS_KEY, TOKEN_COLORS_KEY, SEMANTIC_COLORS_KEY];
     let queue = Promise.resolve();
+    let switchingBaseTheme = false;
 
     /** @template T @param {() => Promise<T>} operation @returns {Promise<T>} */
     function enqueue(operation) {
@@ -287,6 +292,25 @@ export function createVscodeThemeSink({ vscodeApi, context }) {
     }
 
     /**
+     * Switch the matching `workbench.*` base theme key without Reload Window so VS Code's
+     * activeColorTheme.kind matches the target appearance.
+     * @param {string} key
+     * @param {unknown} value
+     */
+    async function updateBaseTheme(key, value) {
+        const workbench = vscodeApi.workspace.getConfiguration('workbench');
+        if (typeof workbench?.update !== 'function') {
+            return;
+        }
+        switchingBaseTheme = true;
+        try {
+            await workbench.update(key, value, globalTarget);
+        } finally {
+            switchingBaseTheme = false;
+        }
+    }
+
+    /**
      * Persist theme JSON to globalStorageUri and apply workbench/token/semantic customizations immediately.
      * @param {{
      *   stem: string,
@@ -296,7 +320,7 @@ export function createVscodeThemeSink({ vscodeApi, context }) {
      * }} payload
      * @param {() => boolean} [shouldApply]
      * @param {readonly import('@md3-theme/application').ThemeSinkWritePayload[]} [inactiveThemes]
-     * @returns {Promise<{ applied: true, fileUri: string, suggestReloadOrThemeSwitch: boolean }>}
+     * @returns {Promise<{ applied: true, fileUri: string, suggestReloadOrThemeSwitch: boolean, switchedBaseTheme: boolean }>}
      */
     async function applyTheme(payload, shouldApply = () => true, inactiveThemes = []) {
         if (!shouldApply()) throw new DomainValidationError('Theme application was superseded');
@@ -312,12 +336,27 @@ export function createVscodeThemeSink({ vscodeApi, context }) {
             throw new DomainValidationError('writeTheme requires a theme document object');
         }
 
-        const themeSelector = getThemeSelector(vscodeApi, appearance);
         const previous = await recoverPendingWrite();
         const { colors = {}, tokenColors: rules = [], semanticTokenColors: semantic = {}, semanticHighlighting = true } = doc;
         if (!isPlainObject(colors) || !Array.isArray(rules) || !isPlainObject(semantic) || typeof semanticHighlighting !== 'boolean') {
             throw new DomainValidationError('Invalid VSCode theme customizations');
         }
+        let baseThemeBefore = previous?.baseThemeBefore;
+        let switchedBaseTheme = false;
+        let targetBaseThemeName;
+        if (isThemeKindMismatch(vscodeApi, appearance)) {
+            const settingKey = getBaseThemeSettingKey(vscodeApi, appearance);
+            const workbench = vscodeApi.workspace.getConfiguration('workbench');
+            if (!baseThemeBefore || baseThemeBefore.key !== settingKey) {
+                const inspected = typeof workbench.inspect === 'function' ? workbench.inspect(settingKey) : undefined;
+                const priorValue = inspected && 'globalValue' in inspected ? inspected.globalValue : workbench.get(settingKey);
+                baseThemeBefore = { key: settingKey, value: priorValue };
+            }
+            targetBaseThemeName = baseThemeForAppearance(appearance);
+            await updateBaseTheme(settingKey, targetBaseThemeName);
+            switchedBaseTheme = true;
+        }
+        const themeSelector = getThemeSelector(vscodeApi, appearance, targetBaseThemeName);
         const before = currentSettings();
         const restored = await restoreOrphanedOverrides(restoreSettings(before, previous));
         for (const theme of inactiveThemes) await persistDocument(theme.stem, theme.document, shouldApply);
@@ -329,6 +368,7 @@ export function createVscodeThemeSink({ vscodeApi, context }) {
         /** @type {ManagedCustomizations} */
         const managedState = {
             stem, appearance, themeSelector, fileUri: fileUri.toString(),
+            ...(baseThemeBefore ? { baseThemeBefore } : {}),
             colorKeys: Object.keys(colors),
             tokenRuleNames: rules.map((rule) => rule.name).filter(Boolean),
             semanticKeys: Object.keys(semantic),
@@ -352,7 +392,8 @@ export function createVscodeThemeSink({ vscodeApi, context }) {
         return {
             applied: true,
             fileUri: managedState.fileUri,
-            suggestReloadOrThemeSwitch: isThemeKindMismatch(vscodeApi, appearance)
+            suggestReloadOrThemeSwitch: false,
+            switchedBaseTheme
         };
     }
 
@@ -369,6 +410,9 @@ export function createVscodeThemeSink({ vscodeApi, context }) {
         }
         const next = restored.map((section) => Object.keys(section).length ? section : undefined);
         await commitSettings(before, next, managed, undefined);
+        if (managed?.baseThemeBefore?.key) {
+            await updateBaseTheme(managed.baseThemeBefore.key, managed.baseThemeBefore.value);
+        }
         return {
             reset: true,
             clearedKeysCount: [managed?.colorKeys, managed?.tokenRuleNames, managed?.semanticKeys]
@@ -412,6 +456,7 @@ export function createVscodeThemeSink({ vscodeApi, context }) {
         writeTheme: (payload, shouldApply) => enqueue(() => applyTheme(payload, shouldApply)),
         writeThemeSet: (themes, appearance, shouldApply) => enqueue(() => applyThemeSet(themes, appearance, shouldApply)),
         exportTheme: (document, targetUri) => exportTheme(document, targetUri),
-        resetTheme: () => enqueue(clearTheme)
+        resetTheme: () => enqueue(clearTheme),
+        isSwitchingBaseTheme: () => switchingBaseTheme
     });
 }

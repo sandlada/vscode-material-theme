@@ -1,8 +1,11 @@
 import * as vscode from 'vscode';
 import {
+    createApplyCustomThemeUseCase,
+    createDeleteCustomThemeUseCase,
     createExportThemeUseCase,
     createGenerateThemeUseCase,
     createImportThemeUseCase,
+    createListCustomThemesUseCase,
     createResetCustomThemeUseCase
 } from '@md3-theme/application';
 import {
@@ -10,7 +13,10 @@ import {
     createMcuSchemeGenerator
 } from '@md3-theme/adapter-outbound-mcu';
 import { createDefaultImporters } from '@md3-theme/adapter-outbound-importers';
-import { createVscodeThemeSink } from '@md3-theme/adapter-outbound-vscode';
+import {
+    createVscodeThemeRepository,
+    createVscodeThemeSink
+} from '@md3-theme/adapter-outbound-vscode';
 import { registerVscodeCommands } from '@md3-theme/adapter-inbound-vscode';
 
 /**
@@ -23,6 +29,7 @@ export function activate(context) {
     const paletteBank = createMcuPaletteBank();
     const importers = createDefaultImporters();
     const themeSink = createVscodeThemeSink({ vscodeApi: vscode, context });
+    const themeRepository = createVscodeThemeRepository({ vscodeApi: vscode, context });
 
     const generateTheme = createGenerateThemeUseCase({
         schemeGenerator,
@@ -40,15 +47,31 @@ export function activate(context) {
     const exportTheme = createExportThemeUseCase({
         themeSink
     });
+    const listCustomThemes = createListCustomThemesUseCase({
+        themeRepository
+    });
+    const applyCustomTheme = createApplyCustomThemeUseCase({
+        themeRepository,
+        themeSink
+    });
+    const deleteCustomTheme = createDeleteCustomThemeUseCase({
+        themeRepository,
+        themeSink
+    });
 
     const disposables = registerVscodeCommands({
         vscodeApi: vscode,
         context,
+        themeRepository,
+        isSwitchingBaseTheme: () => themeSink.isSwitchingBaseTheme(),
         useCases: {
             generateTheme,
             importTheme,
             exportTheme,
-            resetCustomTheme
+            resetCustomTheme,
+            listCustomThemes,
+            applyCustomTheme,
+            deleteCustomTheme
         }
     });
 

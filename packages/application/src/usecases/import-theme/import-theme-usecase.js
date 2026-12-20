@@ -22,6 +22,7 @@ import {
  *   variant?: string,
  *   contrast?: 'default' | 'high' | 'reduced',
  *   appearances?: readonly ImportAppearance[],
+ *   activeAppearance?: ImportAppearance,
  *   singleAppearance?: ImportAppearance,
  *   roleOverrides?: import('../../ports/outbound/theme-importer-port.js').ThemeTokenPatches,
  *   allowContrastWarnings?: boolean,
@@ -172,6 +173,21 @@ export function createImportThemeUseCase({
     async function execute(input) {
         const result = await validate(input);
         const shouldApply = input.options?.shouldApply;
+        const activeAppearance = input.options?.activeAppearance;
+        if (activeAppearance !== undefined) {
+            if (!result.themes.some((theme) => theme.appearance === activeAppearance)) {
+                throw new DomainValidationError(`Imported theme has no '${activeAppearance}' appearance to apply`);
+            }
+            if (typeof themeSink.writeThemeSet === 'function') {
+                if (shouldApply && !shouldApply()) throw new DomainValidationError('Theme application was superseded');
+                const saved = await themeSink.writeThemeSet(result.themes, activeAppearance, shouldApply);
+                return { ...result, savedDirectory: saved.directory };
+            }
+            const active = result.themes.find((theme) => theme.appearance === activeAppearance);
+            if (shouldApply && !shouldApply()) throw new DomainValidationError('Theme application was superseded');
+            await themeSink.writeTheme(active, shouldApply);
+            return result;
+        }
         for (const theme of result.themes) {
             if (shouldApply && !shouldApply()) throw new DomainValidationError('Theme application was superseded');
             await themeSink.writeTheme(theme, shouldApply);

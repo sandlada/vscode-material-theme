@@ -60,6 +60,14 @@
         "title": "MD3 Theme: Import External Theme (Matugen / JSON / XML / CSS)"
       },
       {
+        "command": "md3Theme.switchTheme",
+        "title": "MD3 Theme: Switch / Manage Custom Theme"
+      },
+      {
+        "command": "md3Theme.deleteCustomTheme",
+        "title": "MD3 Theme: Delete Custom Theme"
+      },
+      {
         "command": "md3Theme.exportTheme",
         "title": "MD3 Theme: Export Current Theme"
       },
